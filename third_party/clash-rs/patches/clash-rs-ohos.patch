@@ -1,0 +1,22 @@
+# clash-rs OHOS compatibility patch manifest
+
+This file documents the temporary source edits applied by `tools/build-clash-rs-ohos.ps1` before building `clash-ffi` for OpenHarmony targets. The script applies equivalent text replacements and restores the submodule after build.
+
+Required changes:
+
+1. `clash-lib/Cargo.toml`
+   - Add `dep:unix-udp-sock` to the `tproxy` feature.
+   - Change `sock2proc` target dependency to `all(any(target_os="linux", target_os="macos", target_os="windows"), not(target_env = "ohos"))`.
+   - Change `unix-udp-sock` dependency to `all(target_os="linux", not(target_env = "ohos"))` and mark it `optional = true`.
+
+2. `clash-lib/src/app/router/rules/process.rs`
+   - Gate the `sock2proc` implementation behind `not(target_env = "ohos")`.
+   - Make the unsupported branch cover `all(target_os = "linux", target_env = "ohos")` so PROCESS-NAME and PROCESS-PATH rules return false on OHOS.
+
+3. `clash-ffi/Cargo.toml`
+   - Add `aws-lc-rs` to `clash-lib` features so `russh` has an explicit crypto backend.
+
+Rationale:
+- OHOS Rust targets report `target_os="linux"` with `target_env="ohos"`.
+- `sock2proc -> rtnetlink -> nix 0.27` and `unix-udp-sock -> socket2 0.4` rely on Linux libc symbols/types that are unavailable for OHOS.
+- This app-local proxy only routes public Workshop browse requests and does not need process-name, process-path, TUN, or TProxy routing on HarmonyOS.

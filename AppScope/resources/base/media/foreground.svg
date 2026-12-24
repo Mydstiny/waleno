@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <!-- Wallpaper Engine icon: monitor + image -->
+  <!-- Monitor -->
+  <rect x="64" y="64" width="384" height="256" rx="16" stroke="#818CF8" stroke-width="12"/>
+  <line x1="256" y1="320" x2="256" y2="384" stroke="#818CF8" stroke-width="12"/>
+  <line x1="144" y1="384" x2="368" y2="384" stroke="#818CF8" stroke-width="12"/>
+  <!-- Image icon inside monitor -->
+  <rect x="128" y="112" width="256" height="160" rx="8" stroke="#A5B4FC" stroke-width="8"/>
+  <circle cx="192" cy="160" r="20" stroke="#A5B4FC" stroke-width="8"/>
+  <polyline points="384,272 308,196 128,272" stroke="#A5B4FC" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

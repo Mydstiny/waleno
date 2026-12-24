@@ -1,0 +1,21 @@
+{
+  "src": [
+    "pages/Index",
+    "pages/DetailPage",
+    "pages/SandboxWebPage",
+    "pages/SceneRendererPage",
+    "pages/SceneStudioPage",
+    "pages/LocalWallpaperPreviewPage",
+    "pages/SubscriptionsPage",
+    "pages/FavoritesPage",
+    "pages/RecentWallpapersPage",
+    "pages/PurchasedPage",
+    "pages/WallpaperProbePage",
+    "pages/FrameStudioPage",
+    "pages/MovingPhotoEditorPage",
+    "pages/WallpaperImageExportPage",
+    "pages/WallpaperImageExperimentPage",
+    "pages/MotionWallpaperPage",
+    "pages/WallpaperReceivePage"
+  ]
+}

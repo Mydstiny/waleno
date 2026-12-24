@@ -1,0 +1,7 @@
+{
+  "name": "libproximodule.so",
+  "version": "1.0.0",
+  "description": "Clash5 Proxy NAPI Module",
+  "types": "./Index.d.ts",
+  "main": "Index.d.ts"
+}

@@ -1,0 +1,18 @@
+{
+  "UniformDataTypeDeclarations": [
+    {
+      "TypeId": "com.wallpaperengine.probe.wallpaper-package",
+      "BelongingToTypes": [
+        "general.zip-archive"
+      ],
+      "FilenameExtensions": [
+        ".wpewall"
+      ],
+      "MIMETypes": [
+        "application/x-wallpaper-engine-package"
+      ],
+      "Description": "Waleno wallpaper package",
+      "ReferenceURL": ""
+    }
+  ]
+}

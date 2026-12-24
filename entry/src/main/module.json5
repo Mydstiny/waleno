@@ -1,0 +1,116 @@
+{
+  "module": {
+    "name": "entry",
+    "type": "entry",
+    "description": "$string:module_desc",
+    "mainElement": "EntryAbility",
+    "deviceTypes": [
+      "phone",
+      "tablet",
+      "2in1"
+    ],
+    "deliveryWithInstall": true,
+    "installationFree": false,
+    "pages": "$profile:main_pages",
+    "abilities": [
+      {
+        "name": "EntryAbility",
+        "launchType": "singleton",
+        "srcEntry": "./ets/entryability/EntryAbility.ets",
+        "description": "$string:EntryAbility_desc",
+        "icon": "$media:wallpaper_logo",
+        "label": "$string:EntryAbility_label",
+        "startWindowIcon": "$media:wallpaper_logo",
+        "startWindowBackground": "$color:start_window_background",
+        "exported": true,
+        "skills": [
+          {
+            "entities": [
+              "entity.system.home"
+            ],
+            "actions": [
+              "ohos.want.action.home"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "WallpaperReceiveAbility",
+        "srcEntry": "./ets/entryability/WallpaperReceiveAbility.ets",
+        "description": "$string:EntryAbility_desc",
+        "icon": "$media:wallpaper_logo",
+        "label": "$string:EntryAbility_label",
+        "startWindowIcon": "$media:wallpaper_logo",
+        "startWindowBackground": "$color:start_window_background",
+        "exported": true,
+        "skills": [
+          {
+            "actions": [
+              "ohos.want.action.sendData"
+            ],
+            "uris": [
+              {
+                "scheme": "file",
+                "utd": "com.wallpaperengine.probe.wallpaper-package",
+                "maxFileSupported": 1
+              },
+              {
+                "scheme": "file",
+                "utd": "general.zip-archive",
+                "maxFileSupported": 1
+              }
+            ]
+          },
+          {
+            "actions": [
+              "ohos.want.action.viewData"
+            ],
+            "uris": [
+              {
+                "scheme": "file",
+                "type": "com.wallpaperengine.probe.wallpaper-package",
+                "linkFeature": "FileOpen",
+                "maxFileSupported": 1
+              },
+              {
+                "scheme": "file",
+                "type": "general.zip-archive",
+                "linkFeature": "FileOpen",
+                "maxFileSupported": 1
+              }
+            ]
+          }
+        ],
+        "launchType": "standard"
+      }
+    ],
+    "requestPermissions": [
+      {
+        "name": "ohos.permission.INTERNET"
+      },
+      {
+        "name": "ohos.permission.GET_NETWORK_INFO"
+      },
+      {
+        "name": "ohos.permission.SET_WALLPAPER",
+        "reason": "$string:wallpaper_permission_reason",
+        "usedScene": {
+          "abilities": [
+            "EntryAbility"
+          ],
+          "when": "inuse"
+        }
+      }
+    ],
+    "metadata": [
+      {
+        "name": "shareType",
+        "value": "sharekitModel"
+      },
+      {
+        "name": "shareBundleName",
+        "value": "com.wallpaperengine.probe"
+      }
+    ]
+  }
+}

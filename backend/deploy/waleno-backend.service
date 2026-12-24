@@ -1,0 +1,36 @@
+[Unit]
+Description=Waleno Workshop backend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=waleno
+Group=waleno
+WorkingDirectory=/opt/waleno/backend
+EnvironmentFile=/etc/waleno/backend.env
+# 只监听本机，对外由反向代理提供 HTTPS。
+ExecStart=/opt/waleno/venv/bin/python run.py --host 127.0.0.1 --port 8431
+Restart=on-failure
+RestartSec=5
+UMask=0077
+# DepotDownloader 的登录会话保存在 HOME 下，只有本服务用户可读。
+Environment=HOME=/var/lib/waleno
+StateDirectory=waleno
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+MemoryMax=3G
+TasksMax=256
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

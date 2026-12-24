@@ -1,0 +1,24 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "浏览、下载与预览 Steam Workshop 壁纸"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Waleno 客户端入口"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Waleno"
+    },
+    {
+      "name": "wallpaper_permission_reason",
+      "value": "用于将支持的本地壁纸提交到系统壁纸服务"
+    },
+    {
+      "name": "write_media_permission_reason",
+      "value": "用于将下载的壁纸保存到系统相册"
+    }
+  ]
+}

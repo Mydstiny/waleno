@@ -1,0 +1,208 @@
+﻿diff --git a/clash-lib/src/app/dns/resolver/system.rs b/clash-lib/src/app/dns/resolver/system.rs
+index 9472725..b4a4678 100644
+--- a/clash-lib/src/app/dns/resolver/system.rs
++++ b/clash-lib/src/app/dns/resolver/system.rs
+@@ -8,6 +8,26 @@ use async_trait::async_trait;
+ use rand::seq::IteratorRandom;
+ use tracing::{debug, warn};
+
++#[cfg(target_env = "ohos")]
++use std::{
++    ffi::CString,
++    net::{IpAddr, Ipv4Addr, Ipv6Addr},
++    net::ToSocketAddrs,
++    ptr,
++};
++
++#[cfg(target_env = "ohos")]
++unsafe extern "C" {
++    fn OH_NetConn_GetAddrInfo(
++        host: *mut libc::c_char,
++        serv: *mut libc::c_char,
++        hint: *const libc::addrinfo,
++        res: *mut *mut libc::addrinfo,
++        net_id: i32,
++    ) -> i32;
++    fn OH_NetConn_FreeDnsResult(res: *mut libc::addrinfo) -> i32;
++}
++
+ pub struct SystemResolver {
+     ipv6: AtomicBool,
+ }
+@@ -21,6 +41,79 @@ impl SystemResolver {
+             ipv6: AtomicBool::new(ipv6),
+         })
+     }
++
++    #[cfg(target_env = "ohos")]
++    fn resolve_with_ohos_netconn(
++        &self,
++        host: &str,
++        family: libc::c_int,
++    ) -> anyhow::Result<Vec<IpAddr>> {
++        let host_c = CString::new(host)?;
++        let serv_c = CString::new("0")?;
++        let mut result: *mut libc::addrinfo = ptr::null_mut();
++        let code = unsafe {
++            OH_NetConn_GetAddrInfo(
++                host_c.as_ptr() as *mut libc::c_char,
++                serv_c.as_ptr() as *mut libc::c_char,
++                ptr::null(),
++                &mut result,
++                0,
++            )
++        };
++        if code != 0 {
++            warn!("OHOS NetworkKit DNS failed with code {}, falling back", code);
++            return self.resolve_with_std_getaddrinfo(host, family);
++        }
++
++        let mut ips = Vec::new();
++        let mut current = result;
++        while !current.is_null() {
++            let info = unsafe { &*current };
++            if !info.ai_addr.is_null() {
++                match info.ai_family {
++                    libc::AF_INET if family == libc::AF_UNSPEC || family == libc::AF_INET => {
++                        let addr = unsafe { &*(info.ai_addr as *const libc::sockaddr_in) };
++                        let octets = u32::from_be(addr.sin_addr.s_addr).to_be_bytes();
++                        ips.push(IpAddr::V4(Ipv4Addr::from(octets)));
++                    }
++                    libc::AF_INET6 if family == libc::AF_UNSPEC || family == libc::AF_INET6 => {
++                        let addr = unsafe { &*(info.ai_addr as *const libc::sockaddr_in6) };
++                        ips.push(IpAddr::V6(Ipv6Addr::from(addr.sin6_addr.s6_addr)));
++                    }
++                    _ => {}
++                }
++            }
++            current = info.ai_next;
++        }
++        if !result.is_null() {
++            unsafe {
++                OH_NetConn_FreeDnsResult(result);
++            }
++        }
++        Ok(ips)
++    }
++
++    #[cfg(target_env = "ohos")]
++    fn resolve_with_std_getaddrinfo(
++        &self,
++        host: &str,
++        family: libc::c_int,
++    ) -> anyhow::Result<Vec<IpAddr>> {
++        let addrs = (host, 0)
++            .to_socket_addrs()?
++            .filter_map(|addr| {
++                let ip = addr.ip();
++                if family == libc::AF_INET && !ip.is_ipv4() {
++                    return None;
++                }
++                if family == libc::AF_INET6 && !ip.is_ipv6() {
++                    return None;
++                }
++                Some(ip)
++            })
++            .collect::<Vec<_>>();
++        Ok(addrs)
++    }
+ }
+
+ #[async_trait]
+@@ -34,6 +127,27 @@ impl ClashResolver for SystemResolver {
+             return Ok(Some(ip));
+         }
+
++        #[cfg(target_env = "ohos")]
++        {
++            let response = self.resolve_with_ohos_netconn(host, libc::AF_UNSPEC)?;
++            let response = response
++                .into_iter()
++                .filter(|ip| {
++                    if self.ipv6() || ip.is_ipv4() {
++                        true
++                    } else {
++                        warn!(
++                            "resolved v6 address {} for {} but ipv6 is disabled",
++                            ip, host
++                        );
++                        false
++                    }
++                })
++                .collect::<Vec<_>>();
++            return Ok(response.into_iter().choose(&mut rand::rng()));
++        }
++
++        #[cfg(not(target_env = "ohos"))]
+         let response = tokio::net::lookup_host(format!("{host}:0"))
+             .await?
+             .filter_map(|x| {
+@@ -49,7 +163,8 @@ impl ClashResolver for SystemResolver {
+                 }
+             })
+             .collect::<Vec<_>>();
+-        Ok(response.into_iter().choose(&mut rand::rng()))
++        #[cfg(not(target_env = "ohos"))]
++        return Ok(response.into_iter().choose(&mut rand::rng()));
+     }
+
+     async fn resolve_v4(
+@@ -57,6 +172,16 @@ impl ClashResolver for SystemResolver {
+         host: &str,
+         _: bool,
+     ) -> anyhow::Result<Option<std::net::Ipv4Addr>> {
++        #[cfg(target_env = "ohos")]
++        {
++            let response = self.resolve_with_ohos_netconn(host, libc::AF_INET)?;
++            return Ok(response.into_iter().find_map(|ip| match ip {
++                std::net::IpAddr::V4(ip) => Some(ip),
++                _ => None,
++            }));
++        }
++
++        #[cfg(not(target_env = "ohos"))]
+         let response = tokio::net::lookup_host(format!("{host}:0"))
+             .await?
+             .filter_map(|ip| match ip.ip() {
+@@ -64,7 +189,8 @@ impl ClashResolver for SystemResolver {
+                 _ => None,
+             })
+             .collect::<Vec<_>>();
+-        Ok(response.into_iter().choose(&mut rand::rng()))
++        #[cfg(not(target_env = "ohos"))]
++        return Ok(response.into_iter().choose(&mut rand::rng()));
+     }
+
+     async fn resolve_v6(
+@@ -75,6 +201,16 @@ impl ClashResolver for SystemResolver {
+         if !self.ipv6() {
+             return Err(Error::DNSError("ipv6 disabled".into()).into());
+         }
++        #[cfg(target_env = "ohos")]
++        {
++            let response = self.resolve_with_ohos_netconn(host, libc::AF_INET6)?;
++            return Ok(response.into_iter().find_map(|ip| match ip {
++                std::net::IpAddr::V6(ip) => Some(ip),
++                _ => None,
++            }));
++        }
++
++        #[cfg(not(target_env = "ohos"))]
+         let response = tokio::net::lookup_host(format!("{host}:0"))
+             .await?
+             .filter_map(|x| match x.ip() {
+@@ -82,7 +218,8 @@ impl ClashResolver for SystemResolver {
+                 _ => None,
+             })
+             .collect::<Vec<_>>();
+-        Ok(response.into_iter().choose(&mut rand::rng()))
++        #[cfg(not(target_env = "ohos"))]
++        return Ok(response.into_iter().choose(&mut rand::rng()));
+     }
+
+     async fn cached_for(&self, _: std::net::IpAddr) -> Option<String> {
+@@ -135,3 +272,4 @@ mod tests {
+         assert!(response.is_some());
+     }
+ }
++

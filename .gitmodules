@@ -1,0 +1,4 @@
+[submodule "third_party/clash-rs/src"]
+	path = third_party/clash-rs/src
+	url = https://github.com/Watfaq/clash-rs.git
+	branch = v0.10.7

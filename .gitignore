@@ -1,0 +1,43 @@
+.hvigor/
+**/build/
+**/.cxx/
+node_modules/
+oh_modules/
+**/target/
+**/.preview/
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+*.hap
+*.hsp
+*.app
+*.log
+*.swp
+*~
+
+# 本机配置与签名材料，不要提交
+local.properties
+*.p12
+*.p7b
+*.cer
+*.csr
+*.jks
+*.keystore
+
+# 后端运行数据与下载器
+**/venv/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+backend/cache/
+backend/storage/
+backend/test_download/
+backend/DepotDownloader/
+backend/DepotDownloader.exe
+backend/*.zip
+
+# clash-rs 构建产物
+third_party/clash-rs/build/
+third_party/clash-rs/.cargo-home/

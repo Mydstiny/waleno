@@ -1,0 +1,6 @@
+{
+  "name": "libglasscontrol.so",
+  "types": "./Index.d.ts",
+  "version": "1.0.0",
+  "description": "Liquid glass control renderer"
+}
