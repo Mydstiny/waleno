@@ -71,9 +71,14 @@ Or set `WPE_DEPOTDOWNLOADER_PATH` env var to your binary path.
 | `GET` | `/api/v1/workshop/tasks/{task_id}` | Task status/progress |
 | `DELETE` | `/api/v1/workshop/tasks/{task_id}` | Cancel this request. The worker stops after all requesters cancel. |
 | `GET`, `HEAD` | `/api/v1/storage/{workshop_id}.zip` | Cached zip download |
+| `GET` | `/api/v1/status` | Steam session state, disk space, active downloads (owner only) |
+| `GET` | `/api/v1/storage` | Packages kept on the server (owner only) |
+| `DELETE` | `/api/v1/storage`, `/api/v1/storage/{workshop_id}.zip` | Remove all or one kept package (owner only) |
 | `POST` | `/api/v1/workshop/items/{workshop_id}/reports` | Submit `reason` as `copyright`, `unsafe_content` or `other_policy` |
 | `GET` | `/api/v1/admin/workshop/reports` | Review aggregated reports with `X-Admin-Token` |
 | `POST` | `/api/v1/admin/workshop/{workshop_id}/withdraw` | Persist withdrawal, stop active download and purge cached ZIP with `X-Admin-Token` |
+
+Owner-only endpoints require `WPE_ACCESS_TOKEN`, or a server that listens on localhost only. `steam_state` reflects the last download: `ready`, `expired`, `unknown` (nothing downloaded since the restart) or `missing`.
 
 Keep the moderation endpoints behind the deployment's existing admin access boundary. Each download request gets a separate ID even when several requests share one worker. New and existing links for withdrawn works return HTTP 410. If a withdrawal response reports `cache_purged=false`, fix the storage error and call the withdrawal endpoint again. Plan a single backend worker for this in-memory download queue.
 

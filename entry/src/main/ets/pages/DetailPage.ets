@@ -10,9 +10,7 @@
  *
  * ArkTS strict mode: 禁止 any
  */
-import { mistVeilLayer } from '../components/MistVeil';
-import { MIST_IN_MS, MIST_OUT_MS, mistInCurve, MistModifier, mistOutCurve, MistRoute } from '../common/MistTransition';
-import { LiquidMotion } from '../common/LiquidMotion';
+import { MistStage } from '../common/MistTransition';
 import { BackendNeededSheet } from '../components/journey/BackendNeededSheet';
 import { isBackendConfigured } from '../model/BackendDeploy';
 import { journeySheetHeight, journeySheetWidth, SetupJourney } from '../components/journey/SetupJourney';
@@ -94,8 +92,6 @@ enum DetailState {
 @Entry
 @Component
 struct DetailPage {
-  @State private mist: MistModifier = new MistModifier();
-  private mistRoute: MistRoute = new MistRoute();
   @StorageLink('appLanguage') appLanguage: string = 'zh';
   @StorageProp('currentBreakpoint') currentBreakpoint: string = 'sm';
   @StorageProp('bottomRectHeight') bottomRectHeight: number = 0;
@@ -376,6 +372,8 @@ struct DetailPage {
     this.heroCovered = false;
   }
 
+  onBackPress(): boolean { return MistStage.backPressed(); }
+
   aboutToAppear(): void {
     this.isActive = true;
     this.backgroundPaused = this.appInBackground;
@@ -419,6 +417,13 @@ struct DetailPage {
     }
 
     hilog.info(DOMAIN, TAG, 'DetailPage opened');
+
+    // 列表已经带来了预览图和标题：直接显示，不经过空白的加载页；其余信息到达后补上。
+    if (!this.fromWorkshopReference && this.detail.previewUrl.length > 0) {
+      this.state = DetailState.LOADED;
+      this.applyImmersiveChrome(true);
+      MistStage.hold();
+    }
 
     if (this.workshopId.length > 0) {
       this.loadDetail();
@@ -492,24 +497,12 @@ struct DetailPage {
         this.showNoticeSheet = false;
       },
     })
-    .overlay(mistVeilLayer({ amount: this.mist.amount }))
-    .attributeModifier(this.mist)
   }
 
-  /** 雾散雾聚：旧页在下方化成雾，新页在上方由雾变清；返回时相反。 */
+  /** 切换由雾化舞台负责；无法绘制雾时短暂淡入。 */
   pageTransition() {
-    PageTransitionEnter({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(0)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionEnter({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(1)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistOutCurve() })
-      .opacity(1)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_OUT_MS), curve: mistOutCurve() })
-      .opacity(0)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
+    PageTransitionEnter({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(0)
+    PageTransitionExit({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(1)
   }
 
   // ==================== 沉浸式详情布局 ====================
@@ -524,7 +517,9 @@ struct DetailPage {
         .objectFit(ImageFit.Contain)
         .interpolation(ImageInterpolation.High)
         .alt('Workshop 详情预览图')
+        .onComplete((): void => { MistStage.ready(); })
         .onError(() => {
+          MistStage.ready();
           if (!this.isActive) {
             return;
           }
@@ -618,7 +613,7 @@ struct DetailPage {
     .border({ width: 1, color: 'rgba(255,255,255,0.22)', style: BorderStyle.Solid })
     .margin({ top: this.topRectHeight + AppTheme.spacing.md, left: AppTheme.spacing.md })
     .accessibilityText(this.tr('返回'))
-    .onClick(() => router.back())
+    .onClick(() => MistStage.back())
   }
 
   /** 加载态和错误态使用主题底色，返回按钮随主题切换对比色。 */
@@ -637,7 +632,7 @@ struct DetailPage {
     .border({ width: 0.5, color: this.pal().cardBorder, style: BorderStyle.Solid })
     .margin({ top: this.topRectHeight + AppTheme.spacing.md, left: AppTheme.spacing.md })
     .accessibilityText(this.tr('返回'))
-    .onClick(() => router.back())
+    .onClick(() => MistStage.back())
   }
 
   @Builder
@@ -891,7 +886,6 @@ struct DetailPage {
           }
             .width('100%').constraintSize({ maxHeight: '100%' }).aspectRatio(1).borderRadius(28).clip(true)
             .shadow({ radius: 48, color: 'rgba(0,0,0,0.35)', offsetY: 18 })
-            .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.94, y: 0.94 })).animation({ duration: 420, curve: Curve.FastOutSlowIn }))
         }.layoutWeight(1.15).height('100%').justifyContent(FlexAlign.Center)
         Column() {
           Scroll() {
@@ -1352,6 +1346,8 @@ struct DetailPage {
       }
       const detailError: Error = error as Error;
       this.errorMessage = detailError.message ?? '网络错误';
+      // 预览图和标题已经在屏幕上，不因补充信息失败而换成错误页。
+      if (this.state === DetailState.LOADED) { return; }
       this.state = DetailState.ERROR;
       this.applyImmersiveChrome(false);
       hilog.warn(DOMAIN, TAG, '详情加载失败');
@@ -1828,7 +1824,7 @@ struct DetailPage {
   private openDownloadsTab(): void {
     // 下载页是当前详情操作的后续目的地；替换当前详情路由，避免用户返回时
     // 再次回到已经完成操作的详情页，造成主壳重复入栈。
-    router.replaceUrl({ url: 'pages/Index', params: { initialTab: 1 } }).catch((_error: Error) => {
+    MistStage.replace({ url: 'pages/Index', params: { initialTab: 1 } }).catch((_error: Error) => {
       this.openNotice('无法打开下载页', '请返回主页面后从“下载”进入缓存管理');
     });
   }

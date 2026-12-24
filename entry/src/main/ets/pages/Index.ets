@@ -1,12 +1,11 @@
-import { mistVeilLayer } from '../components/MistVeil';
-import { MIST_IN_MS, MIST_OUT_MS, MIST_TAB_IN_MS, MIST_TAB_OUT_MS, mistInCurve, MistModifier, mistOutCurve, MistRoute } from '../common/MistTransition';
-import { LiquidMotion } from '../common/LiquidMotion';
+import { MIST_TAB_PACE, MistKeep, MistStage } from '../common/MistTransition';
 import { browseCacheEnabled, clearWorkshopBrowseCache, setBrowseCacheEnabled } from '../services/WorkshopBrowseCache';
 /**
  * Index.ets — 主页面 (移植自 RemoteDesktop HostListPage v9)
  *
  * HdsTabs 沉浸光感悬浮底栏 + 官方 SymbolGlyph 图标 + 完整主题系统。
  */
+import { BackendPanel } from '../components/journey/BackendPanel';
 import { journeySheetHeight, journeySheetWidth, SetupJourney } from '../components/journey/SetupJourney';
 import { isBackendConfigured, OPEN_SOURCE_URL } from '../model/BackendDeploy';
 import { wpSheetType, wpSheetWidth } from '../common/DesignTokens';
@@ -214,6 +213,7 @@ const ENV_COLOR_MODE_LIGHT = 0;
 const ENV_COLOR_MODE_DARK = 1;
 const TAB_DISCOVER = 0;
 const TAB_DOWNLOADS = 1;
+const TAB_BAR_HEIGHT: number = 64;
 const TAB_SETTINGS = 2;
 /** 上次停留的主 Tab；应用被系统回收后重新启动时据此回到原来的页面。 */
 const LAST_MAIN_TAB_KEY: string = 'lastMainTab';
@@ -221,16 +221,12 @@ const LAST_MAIN_TAB_KEY: string = 'lastMainTab';
 @Entry
 @Component
 struct Index {
-  @State private mist: MistModifier = new MistModifier();
   /** 三个标签页共用一层雾：隐藏的标签页不渲染，不会额外耗电。 */
-  @State private tabMist: MistModifier = new MistModifier();
   @State private tabMistBusy: boolean = false;
   private tabMistReady: boolean = false;
-  private tabMistTimer: number = -1;
   /** 内容区刚收到按下；swipeOrigin 为真表示这次切换来自内容区横滑。 */
   private contentPressed: boolean = false;
   private swipeOrigin: boolean = false;
-  private mistRoute: MistRoute = new MistRoute();
   @StorageLink('accentColor') accentColor: string = '#007DFF';
   @StorageLink('currentTheme') @Watch('onThemeChange') theme: string = 'light';
   /** 界面语言 zh / en（见 common/AppI18n.ets）；读取它的界面在切换时自动刷新。 */
@@ -603,24 +599,24 @@ struct Index {
     }
   }
 
-  /** 点按标签：当前页散成雾，雾最浓时换页，新页再凝聚清晰。横滑由手指带动，不拦截。 */
+  /** 点按标签：内容散成雾，盖满后换页，新页再从雾里变清晰；底部标签栏始终清楚。横滑由手指带动，不拦截。 */
   private admitTabChange(from: number, to: number): boolean {
-    // 一次点按系统会连续询问两次；散雾期间一律拒绝，只放行到点后由这里发起的切换。
+    // 一次点按系统会连续询问两次；散雾期间一律拒绝，只放行盖满后由这里发起的切换。
     if (this.tabMistBusy) { return this.tabMistReady; }
-    if (this.swipeOrigin || from === to || LiquidMotion.reduced()) { return true; }
+    if (this.swipeOrigin || from === to || this.pendingStartTab >= 0 || !MistStage.usable()) { return true; }
     this.tabMistBusy = true;
-    this.getUIContext().animateTo({ duration: MIST_TAB_OUT_MS, curve: Curve.FastOutLinearIn }, (): void => { this.tabMist.amount = 1; });
-    clearTimeout(this.tabMistTimer);
-    this.tabMistTimer = setTimeout((): void => {
+    MistStage.run(async (): Promise<void> => {
       this.tabMistReady = true;
       this.tabsCtrl.changeIndex(to);
-      // 刚显示的标签页要先按最浓的雾画出一帧，再开始凝聚，否则雾会在换页时突然消失。
-      this.tabMistTimer = setTimeout((): void => {
-        this.getUIContext().animateTo({ duration: MIST_TAB_IN_MS, curve: mistInCurve() }, (): void => { this.tabMist.amount = 0; });
-        this.tabMistTimer = setTimeout((): void => { this.tabMistBusy = false; this.tabMistReady = false; }, MIST_TAB_IN_MS);
-      }, 32);
-    }, MIST_TAB_OUT_MS);
+    }, MIST_TAB_PACE, this.tabBarArea()).catch((): void => {}).then((): void => { this.tabMistBusy = false; this.tabMistReady = false; });
     return false;
+  }
+
+  /** 悬浮标签栏在窗口中的位置，与下方 barFloatingStyle 一致。 */
+  private tabBarArea(): MistKeep {
+    const width: number = this.bp() === 'sm' ? 344 : (this.bp() === 'md' ? 400 : 460);
+    const lift: number = this.bp() === 'md' ? 20 : 24;
+    return { left: (this.settingsViewportWidth - width) / 2, top: this.settingsViewportHeight - lift - TAB_BAR_HEIGHT, width: width, height: TAB_BAR_HEIGHT };
   }
 
   /**
@@ -1609,10 +1605,7 @@ struct Index {
         (): void => { this.guideFlow = 'network'; this.showSetupGuide = true; },
         'Check access, add a subscription and choose a node until previews load')
       this.settingsInsetDivider()
-      this.settingsActionRow($r('sys.symbol.cloud_fill'), '部署自己的后端',
-        isBackendConfigured(this.configuredBackend) ? '已连接，可重新配置' : '让 AI 帮你部署，用来下载壁纸原件',
-        (): void => { this.guideFlow = 'backend'; this.showSetupGuide = true; },
-        isBackendConfigured(this.configuredBackend) ? 'Connected. Tap to set up again' : 'Let AI deploy it for you, to download original wallpapers')
+      this.backendRow()
       this.settingsInsetDivider()
       this.settingsActionRow($r('sys.symbol.doc_plaintext'), '操作引导中心',
         '按功能查看入口和步骤，支持搜索与分类',
@@ -1866,7 +1859,11 @@ struct Index {
 
   @Builder
   private setupGuide() {
-    SetupJourney({ flow: this.guideFlow, onClose: (_done: boolean): void => { this.showSetupGuide = false; } })
+    if (this.guideFlow === 'server') {
+      BackendPanel({ onSetup: (): void => { this.guideFlow = 'backend'; }, onClose: (): void => { this.showSetupGuide = false; } })
+    } else {
+      SetupJourney({ flow: this.guideFlow, onClose: (_done: boolean): void => { this.showSetupGuide = false; } })
+    }
   }
 
   build() {
@@ -1926,21 +1923,18 @@ struct Index {
 
       Column() {
         HdsTabs({ controller: this.tabsCtrl }) {
-          TabContent() { Column() { SearchPage() }.width('100%').height('100%').overlay(mistVeilLayer({ amount: this.tabMist.amount }))
-              .attributeModifier(this.tabMist)
+          TabContent() { Column() { SearchPage() }.width('100%').height('100%')
               .onTouch((event: TouchEvent): void => { if (event.type === TouchType.Down) { this.contentPressed = true; } }) }.tabBar(this.tabSearchIcon)
           TabContent() {
             Column() { MyWallpapersPage({ tabVisible: this.curTab === TAB_DOWNLOADS && this.mainPageVisible }) }
-              .width('100%').height('100%').overlay(mistVeilLayer({ amount: this.tabMist.amount }))
-              .attributeModifier(this.tabMist)
+              .width('100%').height('100%')
               .onTouch((event: TouchEvent): void => { if (event.type === TouchType.Down) { this.contentPressed = true; } })
           }.tabBar(this.tabDownloadsIcon)
-          TabContent() { Column() { this.settingsTab() }.width('100%').height('100%').overlay(mistVeilLayer({ amount: this.tabMist.amount }))
-              .attributeModifier(this.tabMist)
+          TabContent() { Column() { this.settingsTab() }.width('100%').height('100%')
               .onTouch((event: TouchEvent): void => { if (event.type === TouchType.Down) { this.contentPressed = true; } }) }.tabBar(this.tabSettingsIcon)
         }
         .barOverlap(true)
-        .barPosition(BarPosition.End).vertical(false).barHeight(64)
+        .barPosition(BarPosition.End).vertical(false).barHeight(TAB_BAR_HEIGHT)
         .barFloatingStyle({
           barWidth: { smallWidth: 344, mediumWidth: 400, largeWidth: 460 },
           barBottomMargin: this.bp() === 'lg' ? 24 : (this.bp() === 'md' ? 20 : 24),
@@ -2002,24 +1996,12 @@ struct Index {
     .onAreaChange((_before: Area, next: Area): void => {
       this.settingsViewportWidth = Number(next.width);this.settingsViewportHeight = Number(next.height);
     })
-    .overlay(mistVeilLayer({ amount: this.mist.amount }))
-    .attributeModifier(this.mist)
   }
 
-  /** 雾散雾聚：旧页在下方化成雾，新页在上方由雾变清；返回时相反。 */
+  /** 切换由雾化舞台负责；无法绘制雾时短暂淡入。 */
   pageTransition() {
-    PageTransitionEnter({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(0)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionEnter({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(1)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistOutCurve() })
-      .opacity(1)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_OUT_MS), curve: mistOutCurve() })
-      .opacity(0)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
+    PageTransitionEnter({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(0)
+    PageTransitionExit({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(1)
   }
 
   // ==================== Tab 图标 (官方 SymbolGlyph) ====================
@@ -2962,8 +2944,21 @@ struct Index {
     .width('100%')
   }
 
+  /** 自建后端入口：未配置时进入部署教程，配置后查看状态与已存作品。 */
+  @Builder backendRow(): void {
+    if (isBackendConfigured(this.configuredBackend)) {
+      this.settingsActionRow($r('sys.symbol.cloud_fill'), '我的后端', '查看 Steam 登录、服务器空间和已存作品',
+        (): void => { this.guideFlow = 'server'; this.showSetupGuide = true; }, 'Steam sign-in, server space and kept items')
+    } else {
+      this.settingsActionRow($r('sys.symbol.cloud_fill'), '部署自己的后端', '让 AI 帮你部署，用来下载壁纸原件',
+        (): void => { this.guideFlow = 'backend'; this.showSetupGuide = true; }, 'Let AI deploy it for you, to download original wallpapers')
+    }
+  }
+
   @Builder sourceSettingsContent(): void {
     Column() {
+      this.backendRow()
+      this.settingsInsetDivider()
       Row() {
         this.settingsIconTile($r('sys.symbol.checkmark_shield_fill'))
         Column() {
@@ -3265,7 +3260,7 @@ struct Index {
         .accessibilityText(this.tr('壁纸系统能力，探测，点击打开'))
       .onClick(() => {
         this.closeSettingsSheet();
-        router.pushUrl({ url: 'pages/WallpaperProbePage' }).catch((_error: Error) => {
+        MistStage.push({ url: 'pages/WallpaperProbePage' }).catch((_error: Error) => {
           hilog.warn(0x0000, TAG, 'Open wallpaper capability page failed');
         });
       })
@@ -5260,7 +5255,7 @@ struct Index {
     }
     this.pendingSteamLibraryRoute = '';
     this.closeSettingsSheet();
-    router.pushUrl({ url: routeUrl }).catch((_error: Error) => {
+    MistStage.push({ url: routeUrl }).catch((_error: Error) => {
       hilog.warn(0x0000, TAG, 'Open Steam library route failed');
     });
   }
@@ -5321,7 +5316,7 @@ struct Index {
               return;
             }
             this.closeSettingsSheet();
-            router.pushUrl({ url: pendingRoute }).catch((_error: Error) => {
+            MistStage.push({ url: pendingRoute }).catch((_error: Error) => {
               hilog.warn(0x0000, TAG, 'Open pending Steam library route failed');
             });
           }, 360);

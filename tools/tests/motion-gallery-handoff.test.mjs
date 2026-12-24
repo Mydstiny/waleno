@@ -10,7 +10,8 @@ function setup() {
   const page=runInNewContext(stripTypeScriptTypes(`class Page { ${body} }new Page();`),{
     saveMediaFile:async()=>{ events.writes++;return events.pending ? await events.pending : {ok:true,uri:'file://media/Photo/42/new.jpg'}; },
     openGallery:async(_ctx,uri)=>{events.opens.push(uri);if(events.openFails)throw Error('unavailable');return true;},
-    removeSingleFileMovingPhoto:()=>{},removeWorkFile:()=>{},recordMediaHandoff:()=>{},
+    removeSingleFileMovingPhoto:()=>{},removeWorkFile:()=>{},recordMediaHandoff:()=>{},TARGET_BOTH:2,
+    saveMovingPhoto:async()=>{ events.writes++;return await events.pending; },
   });
   Object.assign(page,{active:true,appInBackground:false,saving:false,stage:'ready',outputPath:'/own/out.jpg',
     clipPath:'/own/clip.mp4',pairedOutput:false,sourceName:'owned',generation:1,savedAssetUri:'',
@@ -44,8 +45,10 @@ test('a stale generation or closed page cannot attach a saved URI to another con
 });
 
 test('receipt recognition remains independent from saving and opening', async () => {
-  for (const [check,motion,expected] of [[false,false,'unknown'],[true,false,'still'],[true,true,'motion']]) {
-    const {page,events}=setup();
+  // 单文件由图库稍后拆出动态部分，保存当下读到“静态”不能当成没有识别；配对保存的结果是确定的。
+  for (const [paired,check,motion,expected] of [[false,false,false,'unknown'],[false,true,false,'unknown'],[false,true,true,'motion'],
+    [true,true,false,'still'],[true,true,true,'motion']]) {
+    const {page,events}=setup();page.pairedOutput=paired;
     events.pending=Promise.resolve({ok:true,uri:'owned',verifyChecked:check,verifiedMovingPhoto:motion});
     await page.saveGallery();
     await page.saveGallery();
@@ -62,4 +65,12 @@ test('committed asset without usable URI cannot be written again by a duplicate 
  assert.equal(events.opens.length,0);
  assert.equal(page.stage,'saved');
  assert.match(page.statusText,/核对/);
+});
+
+test('the guide names the only setup that keeps the home screen moving', () => {
+  assert.doesNotMatch(source, /loopAll|LOOP_TOTAL_MS/);
+  assert.match(source, /点亮左下角的“动态”/);
+  assert.match(source, /锁屏和桌面都要勾选/);
+  assert.match(source, /锁屏再解锁一次/);
+  assert.doesNotMatch(source, /仅桌面|只选择桌面/);
 });

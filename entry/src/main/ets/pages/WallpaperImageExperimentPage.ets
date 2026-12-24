@@ -1,4 +1,5 @@
 /** WallpaperImageExperimentPage.ets — APNG/HEIF/复合图片独立实验室。 */
+import { MistStage } from '../common/MistTransition';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { fileUri } from '@kit.CoreFileKit';
@@ -87,7 +88,7 @@ struct WallpaperImageExperimentPage {
   build() {
     Column() {
     WpImmersiveSubPage({ title: '复合图片实验室', subtitle: this.fileName, scroller: this.pageScroller,
-      onBack: (): void => { router.back(); } }) {
+      onBack: (): void => { MistStage.back(); } }) {
       Scroll(this.pageScroller) {
         Column({ space: 14 }) {
           Column().width('100%').height(immersiveHeaderInset(this.topRectHeight) - 30)

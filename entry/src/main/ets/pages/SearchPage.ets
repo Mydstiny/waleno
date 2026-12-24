@@ -10,6 +10,7 @@
  *
  * ArkTS strict mode: 禁止 any
  */
+import { MistStage } from '../common/MistTransition';
 import { FeaturedCarousel } from '../components/FeaturedCarousel';
 import { journeySheetHeight, journeySheetWidth, SetupJourney } from '../components/journey/SetupJourney';
 import { AppTheme, currentPalette, hexToRgba, Palette, paletteFor } from '../common/Theme';
@@ -27,7 +28,7 @@ import {
   hdsMaterial,
   ScrollEffectType,
 } from '@kit.UIDesignKit';
-import { curves, router } from '@kit.ArkUI';
+import { curves } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ToastSheet } from '../components/ToastSheet';
 import {
@@ -1222,7 +1223,7 @@ export struct SearchPage {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = -1;
     }
-    router.pushUrl({ url: 'pages/DetailPage', params: { workshopId: id, fromWorkshopReference: true } })
+    MistStage.push({ url: 'pages/DetailPage', params: { workshopId: id, fromWorkshopReference: true } })
       .catch(() => this.openNotice('无法打开详情页', '路由跳转失败，请稍后重试'));
   }
 
@@ -1722,7 +1723,7 @@ export struct SearchPage {
   /** 卡片点击 → 跳转详情页 */
   private onCardClick(item: WallpaperItem): void {
     hilog.info(DOMAIN, TAG, '点击壁纸');
-    router.pushUrl({
+    MistStage.push({
       url: 'pages/DetailPage',
       params: {
         workshopId: item.workshopId,

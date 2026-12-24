@@ -8,12 +8,17 @@ FastAPI 应用入口 — Wallpaper Engine Backend。
   GET    /api/v1/workshop/tasks/{task_id}
   DELETE /api/v1/workshop/tasks/{task_id}
   GET    /api/v1/storage/{workshop_id}.zip
+  GET    /api/v1/status
+  GET    /api/v1/storage
+  DELETE /api/v1/storage
+  DELETE /api/v1/storage/{workshop_id}.zip
   GET    /api/v1/workshop/search
   GET    /api/v1/workshop/items/{workshop_id}
 """
 import asyncio
 import logging
 import secrets
+import shutil
 from contextlib import asynccontextmanager
 import time
 import uuid
@@ -37,6 +42,9 @@ from .models import (
     WorkshopReportRequest,
     WorkshopReportSummary,
     WorkshopWithdrawalResponse,
+    CacheCleanup,
+    CachedPackageList,
+    ServerStatus,
     validate_workshop_id_value,
 )
 from .downloads import (
@@ -51,6 +59,10 @@ from .downloads import (
     cleanup_orphans,
     shutdown_downloads,
     withdraw_workshop,
+    delete_cached_packages,
+    list_active_tasks,
+    list_cached_packages,
+    steam_state,
 )
 from . import metadata, moderation
 from . import steam_session
@@ -119,7 +131,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="Wallpaper Engine Backend",
-    version="0.1.0",
+    version=settings.backend_version,
     docs_url=None,      # 生产环境关闭 docs
     redoc_url=None,
     lifespan=lifespan,
@@ -351,6 +363,56 @@ async def download_storage_zip(workshop_id: str):
         filename=f"{validated_id}.zip",
         headers={"Cache-Control": "private, no-store"},
     )
+
+
+def _require_owner() -> None:
+    """管理接口能看到和删除全部缓存，只在设置了访问令牌（已由中间件校验）或仅本机监听时开放。"""
+    _require_download_enabled()
+    if not settings.access_token and settings.host not in ("127.0.0.1", "::1", "localhost"):
+        raise HTTPException(status_code=403, detail="设置 WPE_ACCESS_TOKEN 后才能管理服务器")
+
+
+@app.get("/api/v1/status", response_model=ServerStatus)
+async def server_status():
+    """供应用里的“我的后端”显示：Steam 会话、空间、正在进行的下载。"""
+    _require_owner()
+    used, quota = await asyncio.to_thread(get_cache_stats)
+    disk = await asyncio.to_thread(shutil.disk_usage, settings.storage_dir)
+    cached = await asyncio.to_thread(lambda: sum(1 for path in Path(settings.storage_dir).glob("*.zip") if path.stem.isdigit()))
+    return ServerStatus(
+        backend_version=settings.backend_version,
+        uptime_seconds=time.time() - _start_time,
+        downloader_available=settings.depot_downloader_available,
+        steam_state=steam_state(),
+        cached_count=cached,
+        cache_used_bytes=used,
+        cache_quota_bytes=quota,
+        disk_free_bytes=disk.free,
+        disk_total_bytes=disk.total,
+        tasks=list_active_tasks(),
+    )
+
+
+@app.get("/api/v1/storage", response_model=CachedPackageList)
+async def list_storage():
+    _require_owner()
+    return {"items": await asyncio.to_thread(list_cached_packages)}
+
+
+@app.delete("/api/v1/storage", response_model=CacheCleanup)
+async def clear_storage():
+    _require_owner()
+    removed, freed = await delete_cached_packages()
+    return CacheCleanup(removed=removed, freed_bytes=freed)
+
+
+@app.delete("/api/v1/storage/{workshop_id}.zip", response_model=CacheCleanup)
+async def delete_storage(workshop_id: str):
+    _require_owner()
+    removed, freed = await delete_cached_packages(_validated_item(workshop_id))
+    if removed == 0:
+        raise HTTPException(status_code=404, detail="服务器上没有这件作品，或正在处理中")
+    return CacheCleanup(removed=removed, freed_bytes=freed)
 
 
 def _require_moderation_available() -> None:

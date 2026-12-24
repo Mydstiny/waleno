@@ -264,6 +264,13 @@ export function queryActiveWorkshopDownloads(): WorkshopPackageDownloadActivity[
   }));
 }
 
+/** 服务器从 Steam 取回占前一半，传到本机占后一半，显示成一条不倒退的进度。 */
+export function overallDownloadProgress(phase: WorkshopPackageDownloadPhase, progress: number): number {
+  const share: number = Math.max(0, Math.min(100, Number.isFinite(progress) ? progress : 0));
+  if (phase === 'transferring') { return Math.floor(50 + share / 2); }
+  return phase === 'queued' || phase === 'downloading' || phase === 'packaging' ? Math.floor(share / 2) : Math.floor(share);
+}
+
 function publishDownloadActivity(
   workshopId: string,
   title: string,
@@ -271,7 +278,7 @@ function publishDownloadActivity(
   phase: WorkshopPackageDownloadPhase,
   progress: number,
 ): void {
-  const normalizedProgress: number = Math.max(0, Math.min(100, Math.floor(progress)));
+  const normalizedProgress: number = overallDownloadProgress(phase, progress);
   const next: WorkshopPackageDownloadActivity = {
     workshopId: workshopId,
     title: title,
@@ -749,7 +756,7 @@ export async function downloadWorkshopPackage(
         task.progress,
       );
       if (onProgress) {
-        onProgress(task.progress);
+        onProgress(overallDownloadProgress('downloading', task.progress));
       }
       if (Date.now() >= deadline) {
         try {
@@ -828,7 +835,7 @@ export async function downloadWorkshopPackage(
             if (displayedProgress !== progress) {
               displayedProgress = progress;
               publishDownloadActivity(normalizedWorkshopId, title, task.taskId, 'transferring', progress);
-              if (onProgress !== undefined) { onProgress(progress); }
+              if (onProgress !== undefined) { onProgress(overallDownloadProgress('transferring', progress)); }
             }
           }, (total: number): void => {
             space.release();
@@ -1883,6 +1890,8 @@ function workshopTaskErrorMessage(errorMessage: string, fallback: string): strin
     normalized.indexOf('Unable to locate manifest ID') >= 0) {
     return 'Steam 当前没有返回可用的原始资源；可能是条目受限、已下架或 manifest 暂不可用。可保存公开预览图，稍后重试。';
   }
+  if (normalized.indexOf('STEAM_LOGIN_REQUIRED') >= 0) { return '后端的 Steam 登录已失效，请在“设置 → 我的后端”查看如何重新扫码。'; }
+  if (normalized.indexOf('STEAM_NOT_OWNED') >= 0) { return '后端登录的 Steam 账号没有 Wallpaper Engine，无法取回原件。'; }
   if (normalized.indexOf('DEPOT_NOT_FOUND') >= 0) {
     return '原始资源下载服务暂未配置，请稍后重试。';
   }

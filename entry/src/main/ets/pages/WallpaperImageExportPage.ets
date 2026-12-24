@@ -4,9 +4,7 @@
  * 当前稳定路线：视频/动图 → JPG、PNG、HEIC 单帧，或 GIF/Animated WebP 多帧。
  * GIF/WebP 是普通动画图片，不等价于 Moving Photo、AOD 或动态锁屏。
  */
-import { mistVeilLayer } from '../components/MistVeil';
-import { MIST_IN_MS, MIST_OUT_MS, mistInCurve, MistModifier, mistOutCurve, MistRoute } from '../common/MistTransition';
-import { LiquidMotion } from '../common/LiquidMotion';
+import { MistStage } from '../common/MistTransition';
 import { router, AnimatedDrawableDescriptor } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -51,8 +49,6 @@ const PANEL_TEXT_3: string = 'rgba(255,255,255,0.42)';
 @Entry
 @Component
 struct WallpaperImageExportPage {
-  @State private mist: MistModifier = new MistModifier();
-  private mistRoute: MistRoute = new MistRoute();
   @StorageLink('appLanguage') appLanguage: string = 'zh';
   @StorageProp('currentTheme') currentTheme: string = 'light';
   @StorageProp('accentColor') accentColor: string = '#007DFF';
@@ -115,6 +111,8 @@ struct WallpaperImageExportPage {
     }
     return this.previewDrawable;
   }
+
+  onBackPress(): boolean { return MistStage.backPressed(); }
 
   aboutToAppear(): void {
     this.isActive = true;
@@ -184,7 +182,7 @@ struct WallpaperImageExportPage {
         }
         .type(ButtonType.Circle).width(40).height(40).backgroundColor(PANEL_CHIP_BG)
         .accessibilityText(this.tr('返回'))
-        .onClick((): void => { router.back(); })
+        .onClick((): void => { MistStage.back(); })
         Column({ space: 2 }) {
           Text(this.tr(this.pageTitle())).fontSize(18).fontWeight(FontWeight.Medium).fontColor(PANEL_TEXT_1)
           Text(this.fileName).fontSize(12).fontColor(PANEL_TEXT_3).maxLines(1)
@@ -260,28 +258,16 @@ struct WallpaperImageExportPage {
     .onAreaChange((_old: Area, next: Area): void => {
       this.pageLandscape = Number(next.width) > Number(next.height) && Number(next.width) >= 840;
     })
-    .overlay(mistVeilLayer({ amount: this.mist.amount }))
-    .attributeModifier(this.mist)
   }
 
-  /** 雾散雾聚：旧页在下方化成雾，新页在上方由雾变清；返回时相反。 */
+  /** 切换由雾化舞台负责；无法绘制雾时短暂淡入。 */
   pageTransition() {
-    PageTransitionEnter({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(0)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionEnter({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(1)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistOutCurve() })
-      .opacity(1)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_OUT_MS), curve: mistOutCurve() })
-      .opacity(0)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
+    PageTransitionEnter({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(0)
+    PageTransitionExit({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(1)
   }
 
   private openMovingPhotoConverter(): void {
-    router.pushUrl({ url: 'pages/MotionWallpaperPage', params: { filePath: this.filePath,
+    MistStage.push({ url: 'pages/MotionWallpaperPage', params: { filePath: this.filePath,
       fileName: this.fileName, sourceType: this.sourceType === 'animated' ? 'animated' : 'video', startMs: 0 } })
       .catch((): void => {});
   }
@@ -526,7 +512,7 @@ struct WallpaperImageExportPage {
       Text(this.tr('请返回下载或本地库重新打开一段视频、场景视频或动图。'))
         .fontSize(12).fontColor(PANEL_TEXT_2).width('100%')
       WpButton({ label: '返回选择素材', kind: WpButtonKind.Primary, buttonHeight: AppTheme.btnMd,
-        onPress: () => router.back() })
+        onPress: () => MistStage.back() })
     }
     .width('100%')
     .padding(16)

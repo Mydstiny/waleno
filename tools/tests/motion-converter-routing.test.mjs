@@ -7,7 +7,7 @@ function harness(pageName, signature) {
   const calls = [], paused = [];
   const body = methodBody(readEtsSource(new URL(`../../entry/src/main/ets/pages/${pageName}.ets`, import.meta.url)), signature);
   const page = runInNewContext(stripTypeScriptTypes(`class Page { ${body} } new Page();`), {
-    router: { pushUrl: value => { calls.push(value);return Promise.resolve(); } },
+    MistStage: { push: value => { calls.push(value);return Promise.resolve(); } },
   });
   Object.assign(page, { isActive: true, appInBackground: false, isVideo: true, isVideoReady: true,
     isVideoPlaying: true, videoTimeSec: 1.234, filePath: '/owned/example.mp4', fileName: 'owned.mp4',

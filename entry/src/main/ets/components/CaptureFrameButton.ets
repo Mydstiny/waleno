@@ -6,7 +6,7 @@
  *
  * ArkTS strict mode: 禁止 any
  */
-import { router } from '@kit.ArkUI';
+import { MistStage } from '../common/MistTransition';
 import { image } from '@kit.ImageKit';
 import { translateAppText } from '../common/AppI18n';
 import { liquidPressLight, liquidPressMotion, liquidPressOpacity, liquidPressScale } from './liquid/LiquidPress';
@@ -50,7 +50,7 @@ export struct CaptureFrameButton {
         return;
       }
       const name: string = this.fileName.trim().replace(/\.(html|htm|json|mpkg)$/i, '');
-      await router.pushUrl({
+      await MistStage.push({
         url: 'pages/LocalWallpaperPreviewPage',
         params: {
           filePath: outPath,

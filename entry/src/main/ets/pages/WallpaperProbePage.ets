@@ -3,7 +3,7 @@
  *
  * 应用 GlassmorphicCard + Indigo 品牌色 + 深色主题。
  */
-import { router } from '@kit.ArkUI';
+import { MistStage } from '../common/MistTransition';
 import {
   probeWallpaperApplyCapability,
   WallpaperApplyResult,
@@ -74,7 +74,7 @@ struct WallpaperProbePage {
         title: '壁纸系统能力',
         showBack: true,
         backLabel: '返回',
-        onBack: () => router.back(),
+        onBack: () => MistStage.back(),
       })
 
       // 子标题与内容区：统一由容器 padding 控制水平留白，避免子项 width('100%') + margin 溢出。

@@ -32,10 +32,16 @@ export interface ReleaseNote {
 const RELEASE_NOTES: ReleaseNote[] = [
   {
     version: '1.0.4',
-    headline: '接收大壁纸无需调整缓存上限。',
+    headline: '新增桌面动态卡片，网页壁纸直接打开。',
     items: [
-      { id: 'rn104-motion', symbol: 'play_circle_fill', tag: '改进', title: '分开确认锁屏与桌面',
-        desc: '可切换单次和循环预览。保存后查看图库识别结果，按目标选择设置步骤。' },
+      { id: 'rn104-card', symbol: 'list_bullet', tag: '新功能', title: '新增桌面动态卡片',
+        desc: '把视频作品放进桌面卡片循环播放，在“更多导出”里制作。' },
+      { id: 'rn104-web', symbol: 'magnifyingglass', tag: '改进', title: '网页壁纸点开就能看',
+        desc: '直接全屏运行并可联网，不再先弹出提示。' },
+      { id: 'rn104-focus', symbol: 'play_circle_fill', tag: '改进', title: '页面切换像镜头对焦',
+        desc: '旧页面柔和化开，新页面渐渐清晰；详情页不再先闪白。' },
+      { id: 'rn104-server', symbol: 'arrow_down_to_line', tag: '新功能', title: '管理自己的后端',
+        desc: '查看 Steam 登录、服务器空间和已存作品，下载进度也更准确。' },
       { id: 'rn104-library', symbol: 'magnifyingglass', tag: '修复', title: '搜索和本地筛选',
         desc: '输入新关键词后忽略旧响应。按实际帧信息识别动图，支持按类型筛选。' },
       { id: 'rn104-transfer', symbol: 'arrow_down_to_line', tag: '修复', title: '大文件传输与保存',

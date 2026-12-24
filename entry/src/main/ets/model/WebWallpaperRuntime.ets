@@ -179,3 +179,17 @@ export function webRuntimeScript(propertiesJson: string): string {
   const literal: string = propertiesJson.replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029').replace(/</g, '\\u003c');
   return `${RUNTIME}(${literal});`;
 }
+
+/** 网页壁纸可以正常联网，但不能碰本机服务和局域网设备。 */
+export function isOpenWebUrl(url: string): boolean {
+  const host: string | undefined = /^(?:https?|wss?):\/\/(?:[^\/?#@]*@)?(\[[^\]]*\]|[^\/?#:]+)/i.exec(url.trim())?.[1]?.toLowerCase();
+  if (host === undefined || host.startsWith('[') || host === 'localhost' || /\.(?:localhost|local|lan|internal)$/.test(host) || host.indexOf('.') < 0) {
+    return false;
+  }
+  // 纯数字地址只放行公网 IPv4 的标准写法，避免用十进制或十六进制绕过。
+  if (!/^[0-9.]+$/.test(host)) { return !/^0x/i.test(host); }
+  const part: number[] = host.split('.').map((one: string): number => Number(one));
+  if (part.length !== 4 || part.some((one: number): boolean => !Number.isInteger(one) || one > 255)) { return false; }
+  return !(part[0] === 0 || part[0] === 10 || part[0] === 127 || part[0] >= 224 || (part[0] === 169 && part[1] === 254) ||
+    (part[0] === 172 && part[1] >= 16 && part[1] <= 31) || (part[0] === 192 && part[1] === 168) || (part[0] === 100 && part[1] >= 64 && part[1] <= 127));
+}

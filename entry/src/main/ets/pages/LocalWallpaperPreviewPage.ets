@@ -4,9 +4,8 @@
  * 图片使用 Image 预览，MP4/MOV/M4V/MKV/TS/WebM 使用 ArkUI Video 播放；系统应用按钮
  * 先准备裁切图片，再经 SaveButton 保存、交给图库由用户确认设置。
  */
-import { mistVeilLayer } from '../components/MistVeil';
-import { MIST_IN_MS, MIST_OUT_MS, mistInCurve, MistModifier, mistOutCurve, MistRoute } from '../common/MistTransition';
-import { LiquidMotion } from '../common/LiquidMotion';
+import { buildMotionCard, motionCardPlaced, openMotionCardPicker } from '../services/MotionCardService';
+import { MistStage } from '../common/MistTransition';
 import { router } from '@kit.ArkUI';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
@@ -45,8 +44,6 @@ const WALLPAPER_SHEET_CLOSE_FALLBACK_MS: number = 360;
 @Entry
 @Component
 struct LocalWallpaperPreviewPage {
-  @State private mist: MistModifier = new MistModifier();
-  private mistRoute: MistRoute = new MistRoute();
   @StorageLink('appLanguage') appLanguage: string = 'zh';
   @StorageProp('topRectHeight') topRectHeight: number = 0;
   @StorageProp('bottomRectHeight') bottomRectHeight: number = 0;
@@ -107,6 +104,8 @@ struct LocalWallpaperPreviewPage {
   /** 从截帧工作台进入时为 true：文件是临时帧，离开页面时删除。 */
   @State temporaryFrame: boolean = false;
   /** 互动/场景壁纸等能力受限时的提醒（显示在顶部）。 */
+  /** 小于 0 表示没有在制作卡片。 */
+  @State private cardProgress: number = -1;
   @State limitedNotice: string = '';
   /** 实际解码的动图帧数（>1 才显示选帧和转换入口）。 */
   @State animatedFrameCount: number = 0;
@@ -166,6 +165,8 @@ struct LocalWallpaperPreviewPage {
       // 播放器尚未挂载或正在释放时，页面退出/前台恢复会由组件自身收敛。
     }
   }
+
+  onBackPress(): boolean { return MistStage.backPressed(); }
 
   aboutToAppear(): void {
     this.isActive = true;
@@ -335,7 +336,7 @@ struct LocalWallpaperPreviewPage {
             title: '无法打开壁纸',
             message: this.pathError.length > 0 ? this.pathError : '缺少本地文件路径',
             actionLabel: '返回',
-            onAction: () => router.back(),
+            onAction: () => MistStage.back(),
           })
             .width('100%')
             .layoutWeight(1)
@@ -382,24 +383,12 @@ struct LocalWallpaperPreviewPage {
       maskColor: 'rgba(0,0,0,0.4)',
       onDisappear: () => { this.showNoticeSheet = false; this.noticeGalleryUri = ''; this.noticeGalleryMime = ''; },
     })
-    .overlay(mistVeilLayer({ amount: this.mist.amount }))
-    .attributeModifier(this.mist)
   }
 
-  /** 雾散雾聚：旧页在下方化成雾，新页在上方由雾变清；返回时相反。 */
+  /** 切换由雾化舞台负责；无法绘制雾时短暂淡入。 */
   pageTransition() {
-    PageTransitionEnter({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(0)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionEnter({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(1)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistOutCurve() })
-      .opacity(1)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_OUT_MS), curve: mistOutCurve() })
-      .opacity(0)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
+    PageTransitionEnter({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(0)
+    PageTransitionExit({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(1)
   }
 
   /** Wallpaper media limitations shown below the top bar. */
@@ -635,7 +624,7 @@ struct LocalWallpaperPreviewPage {
         .backdropBlur(20)
         .border({ width: 0.5, color: 'rgba(255,255,255,0.18)', style: BorderStyle.Solid })
         .accessibilityText(this.tr('返回'))
-        .onClick(() => router.back())
+        .onClick(() => MistStage.back())
 
         Column() {
           Text(this.displayTitle())
@@ -770,7 +759,7 @@ struct LocalWallpaperPreviewPage {
                 .fontSize(16)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.pal().onPrimary)
-              Text(this.tr('可设为锁屏动态壁纸'))
+              Text(this.tr('可设为锁屏和桌面动态壁纸'))
                 .fontSize(11)
                 .fontColor(this.pal().onPrimary)
                 .opacity(0.8)
@@ -783,7 +772,7 @@ struct LocalWallpaperPreviewPage {
           .borderRadius(AppTheme.btnLg / 2)
           .backgroundColor(this.pal().primary)
           .opacity(this.isVideoReady && !this.appInBackground ? 1 : 0.5)
-          .accessibilityText(this.tr('转换为实况照片，可设为锁屏动态壁纸'))
+          .accessibilityText(this.tr('转换为实况照片，可设为锁屏和桌面动态壁纸'))
           .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
           .onClick(() => this.openMovingPhotoEditor())
         }
@@ -871,7 +860,7 @@ struct LocalWallpaperPreviewPage {
           SymbolGlyph($r('sys.symbol.info_circle'))
             .fontSize(12)
             .fontColor(['rgba(255,255,255,0.55)'])
-          Text(this.tr('这是电脑端导出的场景视频，交互与作者属性不可用。转换为实况照片后，可在图库中设为锁屏动态壁纸。'))
+          Text(this.tr('这是电脑端导出的场景视频，交互与作者属性不可用。转换为实况照片后，可在图库中设为动态壁纸。'))
             .fontSize(11)
             .lineHeight(16)
             .fontColor('rgba(255,255,255,0.6)')
@@ -904,7 +893,7 @@ struct LocalWallpaperPreviewPage {
       }
     }
     // 视频、动图统一使用有限时间线转换器；声音路线仍在转换页内保留。
-    router.pushUrl({
+    MistStage.push({
       url: 'pages/MotionWallpaperPage',
       params: { filePath: this.filePath, fileName: this.fileName,
         sourceType: this.isVideo ? 'video' : 'animated', startMs: this.isVideo ? Math.round(this.videoTimeSec * 1000) : 0 },
@@ -927,6 +916,21 @@ struct LocalWallpaperPreviewPage {
   }
 
   /** 打开稳定图片/GIF/WebP 导出编辑器；不改变源文件。 */
+  /** 制作桌面动态卡片；已放过卡片时直接更新，否则打开系统卡片页让用户添加。 */
+  private async makeMotionCard(): Promise<void> {
+    if (this.cardProgress >= 0 || !this.isVideo) { return; }
+    this.cardProgress = 0;
+    const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    const made: boolean = await buildMotionCard(ctx, this.filePath, this.fileName.replace(/\.[^.]+$/, ''),
+      (share: number): void => { this.cardProgress = share; }, (): boolean => !this.isActive);
+    this.cardProgress = -1;
+    if (!this.isActive) { return; }
+    this.showImageExportFormatSheet = false;
+    if (!made) { this.openNotice('制作失败', '读不出这段视频的画面，请换一个作品重试。'); return; }
+    if (motionCardPlaced(ctx)) { this.openNotice('桌面卡片已更新', '回到桌面即可看到新的画面。'); return; }
+    if (!openMotionCardPicker(ctx)) { this.openNotice('卡片已准备好', '在桌面长按 Waleno 图标，选择“卡片”，再点“添加至桌面”。'); }
+  }
+
   private openImageExport(format: string): void {
     if (!this.canOpenImageExport()) {
       return;
@@ -940,13 +944,13 @@ struct LocalWallpaperPreviewPage {
       }
     }
     if (format === 'motion') {
-      router.pushUrl({ url: 'pages/MotionWallpaperPage', params: {
+      MistStage.push({ url: 'pages/MotionWallpaperPage', params: {
         filePath: this.filePath, fileName: this.fileName, sourceType: this.isVideo ? 'video' : 'animated',
       } }).catch((_error: Error): void => { this.openNotice('无法打开长周期编辑器', '页面跳转失败，请稍后重试。'); });
       return;
     }
     if (format === 'lab') {
-      router.pushUrl({
+      MistStage.push({
         url: 'pages/WallpaperImageExperimentPage',
         params: {
           filePath: this.filePath,
@@ -960,7 +964,7 @@ struct LocalWallpaperPreviewPage {
       });
       return;
     }
-    router.pushUrl({
+    MistStage.push({
       url: 'pages/WallpaperImageExportPage',
       params: {
         filePath: this.filePath,
@@ -1303,7 +1307,7 @@ struct LocalWallpaperPreviewPage {
       if (result.ok) {
         this.openNotice(originalPhoto ? '动态 JPG 已保存到图库' : (this.isVideo ? '视频已保存到图库' : '图片已保存到图库'), originalPhoto
           ? '已保留原始图片和内嵌视频，可在图库检查实况识别与壁纸入口。' : this.isVideo
-          ? '这是普通视频，系统不会把它当作动态壁纸。想设为锁屏动态壁纸，请使用“转换为实况照片”。'
+          ? '这是普通视频，系统不会把它当作动态壁纸。想设为动态壁纸，请使用“转换为实况照片”。'
           : '可在图库中打开这张图片并设置为壁纸。');
         if ((originalPhoto || imageMime.length > 0) && /^file:\/\/media\/Photo\/[1-9][0-9]*\/[^?#\s]+$/.test(result.uri ?? '')) {
           this.noticeGalleryUri = result.uri;
@@ -1344,7 +1348,7 @@ struct LocalWallpaperPreviewPage {
       return '视频仅支持应用内循环预览；可点击“保存到系统相册”，再由系统壁纸设置决定是否支持动态壁纸。';
     }
     if (this.isWebSource()) {
-      return 'Web 壁纸仅在应用内本地沙箱预览，不会进入系统壁纸设置。';
+      return '网页壁纸在应用内运行。想放到桌面，请先用“转为动态壁纸”。';
     }
     if (this.isSceneSource()) {
       return 'Scene 壁纸仅在应用内受限预览；复杂 Shader、脚本和音频响应不会进入系统壁纸设置。';
@@ -1480,6 +1484,25 @@ struct LocalWallpaperPreviewPage {
       .width('100%')
       .alignItems(VerticalAlign.Top)
 
+
+      if (this.isVideo) {
+        Row({ space: 12 }) {
+          Column() {
+            SymbolGlyph($r('sys.symbol.play_circle_fill')).fontSize(22).fontColor(['#7BD88F'])
+          }
+          .width(46).height(46).borderRadius(23).justifyContent(FlexAlign.Center).backgroundColor('rgba(123,216,143,0.18)')
+          Column({ space: 3 }) {
+            Text(this.tr('桌面动态卡片')).fontSize(16).fontWeight(FontWeight.Medium).fontColor('#FFFFFF')
+            Text(this.cardProgress >= 0 ? `${this.tr('正在制作')} ${Math.round(this.cardProgress * 100)}%` : this.tr('在桌面卡片里循环播放前 4 秒，不经过图库'))
+              .fontSize(12).fontColor('rgba(255,255,255,0.64)').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+          Text('›').fontSize(26).fontColor('rgba(255,255,255,0.55)')
+        }
+        .width('100%').padding({ left: 14, right: 12, top: 12, bottom: 12 }).borderRadius(18)
+        .backgroundColor('rgba(255,255,255,0.10)').border({ width: 0.5, color: 'rgba(255,255,255,0.14)', style: BorderStyle.Solid })
+        .enabled(this.cardProgress < 0).accessibilityText(this.tr('桌面动态卡片'))
+        .onClick((): void => { this.makeMotionCard(); })
+      }
 
       Row({ space: 12 }) {
         Column() {
@@ -1793,7 +1816,7 @@ struct LocalWallpaperPreviewPage {
         // 播放器未就绪。
       }
     }
-    router.pushUrl({
+    MistStage.push({
       url: 'pages/FrameStudioPage',
       params: {
         kind: this.isVideo ? 'video' : 'animated',

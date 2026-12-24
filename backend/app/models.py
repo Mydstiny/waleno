@@ -161,3 +161,37 @@ class ConfigResponse(BaseModel):
     steam_session_configured: bool = False
     cache_quota_bytes: int = 0
     download_timeout_seconds: int = 1200
+
+
+# ── 服务器管理（仅限持有访问令牌的用户） ──
+
+class CachedPackage(BaseModel):
+    """服务器上已存的一件作品。"""
+    workshop_id: str
+    title: str = ""
+    wallpaper_type: str = ""
+    size_bytes: int = 0
+    used_at: int = 0
+
+
+class CachedPackageList(BaseModel):
+    items: list[CachedPackage] = Field(default_factory=list)
+
+
+class CacheCleanup(BaseModel):
+    removed: int = 0
+    freed_bytes: int = 0
+
+
+class ServerStatus(BaseModel):
+    """GET /api/v1/status 响应。steam_state: ready | unknown | expired | missing。"""
+    backend_version: str
+    uptime_seconds: float
+    downloader_available: bool
+    steam_state: str
+    cached_count: int
+    cache_used_bytes: int
+    cache_quota_bytes: int
+    disk_free_bytes: int
+    disk_total_bytes: int
+    tasks: list[DownloadTaskResponse] = Field(default_factory=list)

@@ -2,9 +2,7 @@
  * Compatibility exports at most60frames. Explicit30/60fps exports keep file cadence and bounded duration.
  * Phone and tablet targets are separate; a high file frame rate does not promise a system presentation rate.
  */
-import { mistVeilLayer } from '../components/MistVeil';
-import { MIST_IN_MS, MIST_OUT_MS, mistInCurve, MistModifier, mistOutCurve, MistRoute } from '../common/MistTransition';
-import { LiquidMotion } from '../common/LiquidMotion';
+import { MistStage } from '../common/MistTransition';
 import { recordMotionObservation } from '../services/MotionCapabilityService';
 import { beginMediaDiagnostics, mediaFailureStage, recordMediaHandoff, updateMediaDiagnostics, updateMediaSourceRate } from '../services/DiagnosticsService';
 import { router, display } from '@kit.ArkUI';
@@ -67,11 +65,12 @@ const TEXT_1: string = 'rgba(255,255,255,0.94)';
 const TEXT_2: string = 'rgba(255,255,255,0.64)';
 const TEXT_3: string = 'rgba(255,255,255,0.42)';
 
+/** 诊断记录：锁屏和桌面。 */
+const TARGET_BOTH: number = 2;
+
 @Entry
 @Component
 struct MotionWallpaperPage {
-  @State private mist: MistModifier = new MistModifier();
-  private mistRoute: MistRoute = new MistRoute();
   @StorageLink('appLanguage') appLanguage: string = 'zh';
   @StorageProp('currentTheme') currentTheme: string = 'light';
   @StorageProp('accentColor') accentColor: string = '#007DFF';
@@ -144,7 +143,6 @@ struct MotionWallpaperPage {
   @State private showLockClock: boolean = true;
   /** 横屏右栏当前的工具页。 */
   @State private toolIndex: number = 0;
-  @State private targetScreen: number = 0;
   @State outputPath: string = '';
   @State clipPath: string = '';
   @State statusText: string = '正在读取源文件…';
@@ -221,7 +219,7 @@ struct MotionWallpaperPage {
   }
   onPageHide(): void { this.pausePreview(); this.cancelSeamSearch(); }
   onBackPress(): boolean {
-    return false;
+    return MistStage.backPressed();
   }
 
   aboutToAppear(): void {
@@ -1069,8 +1067,9 @@ struct MotionWallpaperPage {
       if (!this.active || generation !== this.generation) { return; }
       recordMediaHandoff(this.diagnosticRun, saved.ok ? 'saved' : 'saveFailed');
       if (!saved.ok) { this.statusText = saved.errorMessage || '保存失败，请重试。'; return; }
-      this.recognition = !saved.verifyChecked ? 'unknown' : saved.verifiedMovingPhoto ? 'motion' : 'still';
-      recordMediaHandoff(this.diagnosticRun, 'saved', this.recognition, this.targetScreen);
+      // 单文件保存后，图库稍后才拆出动态部分；此刻读到“静态”不代表没有识别。
+      this.recognition = saved.verifiedMovingPhoto ? 'motion' : saved.verifyChecked && this.pairedOutput ? 'still' : 'unknown';
+      recordMediaHandoff(this.diagnosticRun, 'saved', this.recognition, TARGET_BOTH);
       this.savedAssetUri = saved.uri || '';
       this.stage = 'saved';
       this.statusText = '';
@@ -1121,7 +1120,7 @@ struct MotionWallpaperPage {
       }
       .type(ButtonType.Circle).width(40).height(40).backgroundColor(CHIP_BG)
       .accessibilityText(this.tr('返回'))
-      .onClick((): void => { router.back(); })
+      .onClick((): void => { MistStage.back(); })
       Column({ space: 2 }) {
         Text(this.tr('转换为实况照片')).fontSize(18).fontWeight(FontWeight.Medium).fontColor(TEXT_1)
         Text(this.sourceName).fontSize(12).fontColor(TEXT_3).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -1408,6 +1407,28 @@ struct MotionWallpaperPage {
   /** 时长与循环主体：时长或次数、精确输入、接缝过渡、单周期。 */
   @Builder
   private timingBody() {
+    this.lengthBody()
+    if ((this.needsRepeat() || this.singleCycleSeam) && !this.audioRoute()) {
+      WpSliderRow({
+        title: '接缝过渡',
+        valueText: this.seamMs > 0 ? `${this.seamMs} ${this.tr('毫秒')}` : this.tr('直接重复'),
+        current: this.seamMs,
+        min: 0,
+        max: Math.max(this.seamStep(), this.maxSeamMs()),
+        step: this.seamStep(),
+        leftHint: '直接重复',
+        rightHint: '柔和溶解',
+        isEnabled: !this.blocked(),
+        onValueChange: (v: number): void => { this.setSeam(v); },
+      })
+    }
+    if (this.lengthMode === 'count' && this.repeatCount === 1 && this.singleCycleSeamAvailable()) {
+      this.singleCycleControls()
+    }
+  }
+
+  @Builder
+  private lengthBody() {
     if (!this.audioRoute()) { this.lengthModeControls() }
     if (this.lengthMode === 'count' && !this.audioRoute()) {
       if (this.maxRepeatCount() > 1) {
@@ -1441,23 +1462,6 @@ struct MotionWallpaperPage {
         isEnabled: !this.blocked(),
         onValueChange: (v: number): void => { this.setPlay(v); },
       })
-    }
-    if ((this.needsRepeat() || this.singleCycleSeam) && !this.audioRoute()) {
-      WpSliderRow({
-        title: '接缝过渡',
-        valueText: this.seamMs > 0 ? `${this.seamMs} ${this.tr('毫秒')}` : this.tr('直接重复'),
-        current: this.seamMs,
-        min: 0,
-        max: Math.max(this.seamStep(), this.maxSeamMs()),
-        step: this.seamStep(),
-        leftHint: '直接重复',
-        rightHint: '柔和溶解',
-        isEnabled: !this.blocked(),
-        onValueChange: (v: number): void => { this.setSeam(v); },
-      })
-    }
-    if (this.lengthMode === 'count' && this.repeatCount === 1 && this.singleCycleSeamAvailable()) {
-      this.singleCycleControls()
     }
   }
 
@@ -1794,17 +1798,11 @@ struct MotionWallpaperPage {
           Column({ space: 8 }) {
             Text(this.tr(this.recognition === 'motion' ? '图库已识别为动态照片' :
               this.recognition === 'still' ? '图库未识别动态效果，可保留静图或重新调整短片。' :
-              '已保存，请在图库确认是否有动态效果。')).fontColor(TEXT_1).width('100%')
-            Select([{ value: this.tr('仅桌面') }, { value: this.tr('仅锁屏') }, { value: this.tr('锁屏和桌面') }])
-              .selected(this.targetScreen).value(this.tr(['仅桌面', '仅锁屏', '锁屏和桌面'][this.targetScreen]))
-              .onSelect((index: number): void => {
-                this.targetScreen = index;
-                recordMediaHandoff(this.diagnosticRun, 'saved', this.recognition, index);
-              })
-            this.guideStep(1, '在图库中打开这张照片，点右上角“更多”')
-            this.guideStep(2, this.recognition === 'still' ? '如需静图，可选择设置为壁纸' : '选择“设置为壁纸”，确认左下角“动态”已开启')
-            this.guideStep(3, this.targetScreen === 0 ? '只选择桌面。没有此选项时请取消。' :
-              this.targetScreen === 1 ? '只选择锁屏。没有此选项时请取消。' : '点“应用”，选择锁屏和桌面')
+              '已保存到图库，接下来在系统里设为壁纸')).fontColor(TEXT_1).width('100%')
+            this.guideStep(1, '点右上角“更多”，选择“设置为壁纸”')
+            this.guideStep(2, '点亮左下角的“动态”，系统默认是关闭的')
+            this.guideStep(3, '点“应用”，锁屏和桌面都要勾选')
+            this.guideStep(4, this.isTablet ? '锁屏再解锁一次，桌面就会动起来' : '锁屏再亮屏查看效果')
           }
           .padding(12).borderRadius(14).backgroundColor(CHIP_BG)
         }
@@ -1920,23 +1918,11 @@ struct MotionWallpaperPage {
       this.pageLandscape = nextLandscape;
       this.refreshDisplaySize();
     })
-    .overlay(mistVeilLayer({ amount: this.mist.amount }))
-    .attributeModifier(this.mist)
   }
 
-  /** 雾散雾聚：旧页在下方化成雾，新页在上方由雾变清；返回时相反。 */
+  /** 切换由雾化舞台负责；无法绘制雾时短暂淡入。 */
   pageTransition() {
-    PageTransitionEnter({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(0)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionEnter({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(1)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistOutCurve() })
-      .opacity(1)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_OUT_MS), curve: mistOutCurve() })
-      .opacity(0)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
+    PageTransitionEnter({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(0)
+    PageTransitionExit({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(1)
   }
 }

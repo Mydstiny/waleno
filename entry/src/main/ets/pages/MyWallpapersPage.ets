@@ -1,8 +1,8 @@
+import { MistStage } from '../common/MistTransition';
 import { AnimatedInfo, readAnimatedInfo } from '../services/FrameCaptureService';
 /**
  * MyWallpapersPage.ets — local wallpaper library.
  */
-import { router } from '@kit.ArkUI';
 import { fileUri, picker, hash, fileIo } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -95,7 +95,6 @@ enum LocalTypeFilter {
 /** 互动 / 场景壁纸的能力受限提醒（中文键，交给 AppI18n 翻译）。 */
 const INTERACTIVE_SCENE_NOTICE: string = '这是互动/场景壁纸：当前只能预览作者提供的预览动画，触摸交互、实时渲染与作者设置暂不支持。文件已完整保存，可选择任意一帧设为静态壁纸。';
 const INTERACTIVE_WEB_NOTICE: string = '这是网页互动壁纸：当前只能预览作者提供的预览动画，网页交互暂不支持。文件已完整保存，可选择任意一帧设为静态壁纸。';
-const INTERACTIVE_VIDEO_NOTICE: string = '这是电脑端导出的场景视频：画面可以播放，但触摸交互与作者设置不可用。';
 
 @Component
 export struct MyWallpapersPage {
@@ -2127,32 +2126,34 @@ export struct MyWallpapersPage {
       return;
     }
     if (item.wallpaperType === WallpaperType.WEB) {
-      router.pushUrl({
+      MistStage.push({
         url: 'pages/SandboxWebPage',
         params: {
           filePath: item.filePath,
           fileName: item.fileName,
           resourceSource: item.resourceSource,
+          previewPath: item.previewPath,
         },
       }).catch(() => {
-        this.openNotice('无法打开沙箱预览', '路由跳转失败，请稍后重试');
+        this.openNotice('无法打开预览', '路由跳转失败，请稍后重试');
       });
       return;
     }
     if (item.wallpaperType === WallpaperType.SCENE) {
-      router.pushUrl({
+      MistStage.push({
         url: 'pages/SceneStudioPage',
         params: {
           scenePath: item.filePath,
           title: item.fileName,
           resourceSource: item.resourceSource,
+          previewPath: item.previewPath,
         },
       }).catch(() => {
         this.openNotice('无法打开 Scene 预览', '路由跳转失败，请稍后重试');
       });
       return;
     }
-    router.pushUrl({
+    MistStage.push({
       url: 'pages/LocalWallpaperPreviewPage',
       params: {
         filePath: item.filePath,
@@ -2163,7 +2164,6 @@ export struct MyWallpapersPage {
         fileSizeBytes: item.fileSizeBytes,
         typeSource: item.typeSource,
         originalPhotoPath: item.typeSource === 'single-file-moving-photo' ? item.sourcePackagePath : '',
-        limitedNotice: item.typeSource === 'mpkg-scene-video' ? INTERACTIVE_VIDEO_NOTICE : '',
       },
     }).catch(() => {
       this.openNotice('无法打开预览', '路由跳转失败，请稍后重试');
@@ -2792,7 +2792,7 @@ export struct MyWallpapersPage {
 
   /** 能力受限的包：预览作者提供的预览动画，顶部提醒交互与实时渲染不可用。 */
   private openLimitedPreview(item: LocalWallpaper): void {
-    router.pushUrl({
+    MistStage.push({
       url: 'pages/LocalWallpaperPreviewPage',
       params: {
         filePath: item.previewPath,

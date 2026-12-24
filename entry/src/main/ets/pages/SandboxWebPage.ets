@@ -1,32 +1,24 @@
 /**
- * SandboxWebPage.ets — Web 壁纸沙箱预览页
+ * SandboxWebPage.ets — 网页壁纸页
  *
- * 在受限 WebView 中加载本地 HTML 壁纸文件。
+ * 直接全屏运行已入库的网页壁纸，可正常联网。载入时先显示作品预览图，网页画出内容后淡入。
  *
- * 安全边界 (Phase 2 — T-020):
- *   - 网络访问: 默认关闭 (拦截所有 HTTP/HTTPS 请求)
- *   - JavaScript: 启用 (壁纸交互必需)
- *   - DOM Storage: 启用 (仅本地, 不跨域)
- *   - 文件访问: 仅 file:// (本地壁纸目录)
- *   - 缩放: 禁用
- *   - 弹窗: 禁用
+ * 边界：
+ *   - 只能读取这件作品自己的目录，读不到其他作品和应用数据
+ *   - 不能访问本机与局域网地址，不能打开新窗口，不提供地理位置
  *
- * 路由参数:
- *   - filePath: string (本地 HTML 文件路径)
- *   - fileName: string (显示名称)
+ * 路由参数：filePath（本地 HTML）、fileName（显示名称）、previewPath（作品预览图，可选）
  *
  * ArkTS strict mode: 禁止 any
  */
-import { mistVeilLayer } from '../components/MistVeil';
-import { MIST_IN_MS, MIST_OUT_MS, mistInCurve, MistModifier, mistOutCurve, MistRoute } from '../common/MistTransition';
-import { LiquidMotion } from '../common/LiquidMotion';
+import { MistStage } from '../common/MistTransition';
 import { router } from '@kit.ArkUI';
-import { fileIo } from '@kit.CoreFileKit';
+import { fileIo, fileUri } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { LiveConvertOptions, LiveConvertPanel } from '../components/LiveConvertPanel';
 import { LIVE_CLIP_EDGES, LiveClipPlan, planLiveClip } from '../model/LiveClipPlan';
-import { webRuntimeScript, webWallpaperProperties } from '../model/WebWallpaperRuntime';
+import { isOpenWebUrl, webRuntimeScript, webWallpaperProperties } from '../model/WebWallpaperRuntime';
 import { packNv12 } from '../services/SceneEngine';
 import { webview } from '@kit.ArkWeb';
 import { common } from '@kit.AbilityKit';
@@ -40,13 +32,14 @@ import { restoreThemedChrome, setImmersivePageChrome } from '../services/WindowC
 import {
   parseWallpaperResourceSource,
   WallpaperResourceSource,
-  wallpaperResourceSourceLabel,
 } from '../model/WallpaperItem';
 import { translateAppText } from '../common/AppI18n';
 
 const DOMAIN = 0x0007;
 const TAG = 'SandboxWebPage';
-const LOAD_TIMEOUT_MS = 20000;
+/** 网页引用的外部脚本可能连不上；超过这个时间就先显示已有内容，不再等它。 */
+const SHOW_LIMIT_MS = 5000;
+const SPINNER_AFTER_MS = 1500;
 const SNAPSHOT_TIMEOUT_MS = 8000;
 const WEB_VIEW_ID = 'sandboxWebWallpaper';
 const FRAME_PAINT_TIMEOUT_MS = 4000;
@@ -56,8 +49,6 @@ const LOCAL_WALLPAPER_DIRECTORY = 'wallpapers';
 @Entry
 @Component
 struct SandboxWebPage {
-  @State private mist: MistModifier = new MistModifier();
-  private mistRoute: MistRoute = new MistRoute();
   @StorageLink('appLanguage') appLanguage: string = 'zh';
   private tr(text: string): string {
     return translateAppText(text, this.appLanguage);
@@ -70,9 +61,10 @@ struct SandboxWebPage {
   /** 显示名称 */
   @State fileName: string = 'Web 壁纸';
   @State resourceSource: WallpaperResourceSource = WallpaperResourceSource.LOCAL_IMPORT;
-  /** 加载状态 */
+  /** 网页是否还没有画出内容 */
   @State isLoading: boolean = true;
-  @State private previewApproved: boolean = false;
+  @State private slow: boolean = false;
+  @State private posterPath: string = '';
   /** 逐帧转换期间网页时钟由转换推进。 */
   @State private converting: boolean = false;
   @StorageProp('topRectHeight') topRectHeight: number = 0;
@@ -94,6 +86,7 @@ struct SandboxWebPage {
   private isActive: boolean = false;
   private pageVisible: boolean = true;
   private loadTimer: number = -1;
+  private slowTimer: number = -1;
   private webAreaWidth: number = 0;
   private webAreaHeight: number = 0;
   /** 允许当前 Web 壁纸访问的包根目录（包内多文件壁纸）。 */
@@ -280,6 +273,8 @@ struct SandboxWebPage {
       if (name.length > 0) {
         this.fileName = name;
       }
+      const rawPoster: Object = params['previewPath'];
+      this.posterPath = typeof rawPoster === 'string' ? this.posterUri(rawPoster) : '';
       const rawSource: Object = params['resourceSource'];
       this.resourceSource = parseWallpaperResourceSource(typeof rawSource === 'string' ? rawSource : '');
     }
@@ -297,8 +292,20 @@ struct SandboxWebPage {
     } else {
       this.lockAllowedScope(this.filePath);
       this.loadRuntimeScript();
-      this.previewApproved = false;
+      if (this.posterPath.length > 0) { MistStage.hold(); }
+      setImmersivePageChrome(getContext(this) as common.UIAbilityContext, true).catch((): void => {});
+      this.armLoadTimeout();
     }
+  }
+
+  onBackPress(): boolean {
+    this.leavePage();
+    return true;
+  }
+
+  private posterUri(path: string): string {
+    if (path.length === 0) { return ''; }
+    try { return fileUri.getUriFromPath(path); } catch (_error) { return ''; }
   }
 
   aboutToDisappear(): void {
@@ -311,43 +318,27 @@ struct SandboxWebPage {
 
   build() {
     Column() {
-      // 预览开始后网页占满屏幕，与壁纸的实际画幅一致；顶栏改为浮层。
-      if (!this.immersive()) {
-        WpTopBar({
-          title: this.displayName(),
-          showBack: true,
-          backLabel: '返回',
-          onBack: () => this.leavePage(),
-        })
-        this.securityBanner()
-      }
-
       // 内容区
       if (this.hasError) {
+        WpTopBar({ title: this.displayName(), showBack: true, backLabel: '返回', onBack: () => this.leavePage() })
         this.errorView()
-      } else if (!this.previewApproved) {
-        Column({ space: 18 }) {
-          Text(this.tr('本地网页预览')).fontSize(20).fontWeight(FontWeight.Bold).fontColor(this.pal().text)
-          Text(this.tr('作品会运行本地脚本。远程资源不可用，依赖联网的内容可能无法显示。'))
-            .fontSize(15).lineHeight(23).fontColor(this.pal().text2)
-          Button(this.tr('开始本次预览')).onClick((): void => {
-            if (!this.isActive || this.appInBackground || !this.pageVisible) { return; }
-            this.previewApproved = true;
-            setImmersivePageChrome(getContext(this) as common.UIAbilityContext, true).catch((): void => {});
-            this.armLoadTimeout();
-          })
-          Button(this.tr('返回')).onClick((): void => { this.leavePage(); })
-        }.width('100%').padding(28).layoutWeight(1).justifyContent(FlexAlign.Center)
       } else {
         Stack() {
-          // Web 组件 — 沙箱安全配置
+          if (this.posterPath.length > 0) {
+            Image(this.posterPath).width('100%').height('100%').objectFit(ImageFit.Cover).blur(36).scale({ x: 1.15, y: 1.15 }).accessibilityLevel('no')
+              .onComplete((): void => { MistStage.ready(); }).onError((): void => { MistStage.ready(); })
+          }
           Web({ src: this.filePath, controller: this.webController, renderMode: RenderMode.SYNC_RENDER })
             .id(WEB_VIEW_ID)
             .javaScriptAccess(true)             // 壁纸需要 JS 交互
             .javaScriptOnDocumentStart([{ script: this.runtimeScript, scriptRules: ['*'] }])
-            .onlineImageAccess(true)             // 关闭它会连本地图片一起拦掉；远程图片由 onInterceptRequest 拦截
-            .domStorageAccess(false)
-            .databaseAccess(false)              // 🔒 禁止 Web SQL 持久化
+            .onlineImageAccess(true)
+            .mixedMode(MixedMode.All)
+            .domStorageAccess(true)
+            .databaseAccess(true)
+            .backgroundColor(Color.Transparent)
+            .opacity(this.isLoading ? 0 : 1)
+            .animation({ duration: 700, curve: Curve.EaseInOut })
             .fileAccess(true)                    // 允许 file:// 协议
             .zoomAccess(false)                   // 禁止缩放
             .horizontalScrollBarAccess(false)
@@ -361,10 +352,7 @@ struct SandboxWebPage {
             .onInterceptRequest((event) => {
               const requestUrl: string = event.request.getRequestUrl().trim();
               const lowerUrl: string = requestUrl.toLowerCase();
-              if (this.isRemoteRequest(lowerUrl)) {
-                hilog.info(DOMAIN, TAG, 'Blocked remote wallpaper request');
-                return this.blockedResponse();
-              }
+              if (isOpenWebUrl(lowerUrl)) { return null; }
               if (lowerUrl.indexOf('file://') === 0 && this.isAllowedLocalFileUrl(requestUrl)) {
                 return null;
               }
@@ -376,31 +364,16 @@ struct SandboxWebPage {
               return this.blockedResponse();
             })
             .onPageBegin(() => {
-              if (!this.isActive || this.appInBackground) {
-                return;
-              }
-              this.armLoadTimeout();
-              this.isLoading = true;
               this.isRetrying = false;
-              this.hasError = false;
-              this.errorMessage = '';
               hilog.info(DOMAIN, TAG, 'Web 页面开始加载');
             })
-            .onPageEnd(() => {
-              if (!this.isActive || this.appInBackground) {
-                return;
-              }
-              this.clearLoadTimeout();
-              this.isLoading = false;
-              this.isRetrying = false;
-              this.hasError = false;
-              hilog.info(DOMAIN, TAG, 'Web 页面加载完成');
-            })
+            .onFirstContentfulPaint((): void => { this.showPage(); })
+            .onPageEnd((): void => { this.showPage(); })
             .onErrorReceive((event) => {
               if (!this.isActive || this.appInBackground) {
                 return;
               }
-              // 远程 CSS/图片等被沙箱主动拦截时会产生资源错误，但不应覆盖已可用的本地文档。
+              // 外部样式、图片连不上时只影响那一处，不覆盖已可用的画面。
               if (!event.request.isMainFrame()) {
                 return;
               }
@@ -430,24 +403,10 @@ struct SandboxWebPage {
 
           this.floatingBar()
 
-          // 加载指示器
-          if (this.isLoading) {
-            Column() {
-              LoadingProgress()
-                .width(40)
-                .height(40)
-                .color(this.pal().tagText)
-              Text(this.tr(this.isRetrying ? '正在重新加载 Web 壁纸…' : '正在加载 Web 壁纸…'))
-                .fontSize(AppTheme.fontSize.body)
-                .fontColor(this.pal().text3)
-                .margin({ top: AppTheme.spacing.md })
-            }
-            .width('100%')
-            .height('100%')
-            .justifyContent(FlexAlign.Center)
-            .alignItems(HorizontalAlign.Center)
-            .backgroundColor(this.pal().lockOverlay)
-            .accessibilityText(this.tr(this.isRetrying ? '正在重新加载 Web 壁纸' : '正在加载 Web 壁纸'))
+          // 正常情况下只看到预览图淡入网页；载入偏慢时才提示。
+          if (this.isLoading && this.slow) {
+            LoadingProgress().width(36).height(36).color('rgba(255,255,255,0.9)').transition(TransitionEffect.OPACITY.animation({ duration: 300 }))
+              .accessibilityText(this.tr('正在加载 Web 壁纸'))
           }
         }
         .width('100%')
@@ -462,31 +421,19 @@ struct SandboxWebPage {
     .height('100%')
     .backgroundColor(this.immersive() ? '#000000' : this.pal().bg)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-    .overlay(mistVeilLayer({ amount: this.mist.amount }))
-    .attributeModifier(this.mist)
   }
 
-  /** 雾散雾聚：旧页在下方化成雾，新页在上方由雾变清；返回时相反。 */
+  /** 切换由雾化舞台负责；无法绘制雾时短暂淡入。 */
   pageTransition() {
-    PageTransitionEnter({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(0)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionEnter({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(1)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistOutCurve() })
-      .opacity(1)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_OUT_MS), curve: mistOutCurve() })
-      .opacity(0)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
+    PageTransitionEnter({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(0)
+    PageTransitionExit({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(1)
   }
 
-  private immersive(): boolean { return this.previewApproved && !this.hasError; }
+  private immersive(): boolean { return !this.hasError; }
 
   private displayName(): string { return this.fileName.replace(/\.(html|htm|mpkg)$/i, ''); }
 
-  /** 全屏预览的浮层顶栏：返回、标题与沙箱标记；空白处不拦截网页触摸。 */
+  /** 全屏预览的浮层顶栏：返回与标题；空白处不拦截网页触摸。 */
   @Builder
   private floatingBar(): void {
     Row({ space: 10 }) {
@@ -494,38 +441,12 @@ struct SandboxWebPage {
         .type(ButtonType.Circle).width(42).height(42).backgroundColor('rgba(20,20,26,0.55)').backdropBlur(20)
         .accessibilityText(this.tr('返回')).onClick((): void => { this.leavePage(); })
       Row({ space: 6 }) {
-        SymbolGlyph($r('sys.symbol.lock_fill')).fontSize(12).fontColor(['rgba(255,255,255,0.7)'])
         Text(this.displayName()).fontSize(15).fontWeight(FontWeight.Medium).fontColor('rgba(255,255,255,0.94)').maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 260 })
       }
       .height(42).padding({ left: 14, right: 16 }).borderRadius(21).backgroundColor('rgba(20,20,26,0.55)').backdropBlur(20)
-      .accessibilityGroup(true)
-      .accessibilityText(this.tr(`沙箱模式，来源：${wallpaperResourceSourceLabel(this.resourceSource)}，仅本地文件，远程请求已拦截`))
     }
     .position({ x: 16, y: this.topRectHeight + 8 })
-  }
-
-  // ==================== 安全横幅 ====================
-
-  @Builder
-  securityBanner(): void {
-    Row() {
-      SymbolGlyph($r('sys.symbol.lock_fill'))
-        .fontSize(12)
-        .fontColor([this.pal().success])
-      Text(this.tr(`沙箱模式 · 来源：${wallpaperResourceSourceLabel(this.resourceSource)} · 远程请求已拦截`))
-        .fontSize(AppTheme.fontSize.caption)
-        .fontColor(this.pal().success)
-        .margin({ left: 4 })
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-    }
-    .width('100%')
-    .height(24)
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(hexToRgba(this.pal().success, 0.08))
-    .accessibilityGroup(true)
-    .accessibilityText(this.tr(`沙箱模式，来源：${wallpaperResourceSourceLabel(this.resourceSource)}，仅本地文件，远程请求已拦截`))
   }
 
   // ==================== 错误状态 ====================
@@ -626,21 +547,24 @@ struct SandboxWebPage {
 
   private armLoadTimeout(): void {
     this.clearLoadTimeout();
-    this.loadTimer = setTimeout((): void => {
-      this.loadTimer = -1;
-      if (!this.isActive || !this.isLoading || this.hasError) {
-        return;
-      }
-      this.showLoadError('加载超时，请检查本地 HTML 文件是否完整');
-      hilog.warn(DOMAIN, TAG, 'Web 主文档加载超时');
-    }, LOAD_TIMEOUT_MS);
+    this.slow = false;
+    this.slowTimer = setTimeout((): void => { this.slowTimer = -1; this.slow = true; }, SPINNER_AFTER_MS);
+    this.loadTimer = setTimeout((): void => { this.loadTimer = -1; this.showPage(); }, SHOW_LIMIT_MS);
+  }
+
+  private showPage(): void {
+    if (!this.isActive || this.hasError) { return; }
+    this.clearLoadTimeout();
+    this.isRetrying = false;
+    this.isLoading = false;
+    MistStage.ready();
   }
 
   private clearLoadTimeout(): void {
-    if (this.loadTimer !== -1) {
-      clearTimeout(this.loadTimer);
-      this.loadTimer = -1;
-    }
+    clearTimeout(this.loadTimer);
+    clearTimeout(this.slowTimer);
+    this.loadTimer = -1;
+    this.slowTimer = -1;
   }
 
   private leavePage(): void {
@@ -651,7 +575,7 @@ struct SandboxWebPage {
     this.isRetrying = false;
     this.clearLoadTimeout();
     this.stopWebView();
-    router.back();
+    MistStage.back();
   }
 
   private pauseWebExecution(): void {
@@ -664,7 +588,7 @@ struct SandboxWebPage {
   }
 
   private resumeWebExecution(): void {
-    if (!this.previewApproved || !this.isActive || this.appInBackground || !this.pageVisible || this.hasError ||
+    if (!this.isActive || this.appInBackground || !this.pageVisible || this.hasError ||
       this.filePath.length === 0) {
       return;
     }
@@ -686,18 +610,13 @@ struct SandboxWebPage {
     }
   }
 
-  private isRemoteRequest(lowerUrl: string): boolean {
-    return lowerUrl.indexOf('http://') === 0 || lowerUrl.indexOf('https://') === 0 ||
-      lowerUrl.indexOf('ws://') === 0 || lowerUrl.indexOf('wss://') === 0;
-  }
-
   private blockedResponse(): WebResourceResponse {
     const blockedResponse: WebResourceResponse = new WebResourceResponse();
     blockedResponse.setResponseCode(403);
-    blockedResponse.setReasonMessage('Network disabled by wallpaper sandbox');
+    blockedResponse.setReasonMessage('Not available to this wallpaper');
     blockedResponse.setResponseMimeType('text/plain');
     blockedResponse.setResponseEncoding('UTF-8');
-    blockedResponse.setResponseData('Network access is disabled for local wallpaper preview.');
+    blockedResponse.setResponseData('Not available to this wallpaper.');
     blockedResponse.setResponseIsReady(true);
     return blockedResponse;
   }
@@ -796,7 +715,7 @@ struct SandboxWebPage {
 
   /**
    * 让作品自己的目录可以加载模块脚本和跨文件样式（file:// 默认会被跨域规则拦成黑屏）。
-   * 范围只到这件作品的目录：其他作品、应用数据都不可读，远程请求仍由 onInterceptRequest 拦截。
+   * 范围只到这件作品的目录：其他作品、应用数据都不可读，本机与局域网地址由 onInterceptRequest 拦截。
    */
   private allowPackageModules(): void {
     const localPath: string = this.normalizeLocalPath(this.filePath);

@@ -1,6 +1,6 @@
 /** PurchasedPage.ets — Steam 官方购买记录入口。 */
+import { MistStage } from '../common/MistTransition';
 import { webview } from '@kit.ArkWeb';
-import { router } from '@kit.ArkUI';
 import { Palette, paletteFor } from '../common/Theme';
 import { WpStateKind, wpSheetType, wpSheetWidth } from '../common/DesignTokens';
 import { WpStateView } from '../components/WpStateView';
@@ -136,6 +136,8 @@ struct PurchasedPage {
     }
   }
 
+  onBackPress(): boolean { return MistStage.backPressed(); }
+
   aboutToAppear(): void {
     this.isActive = true;
     this.resetRouteState();
@@ -165,7 +167,7 @@ struct PurchasedPage {
         title: '已购买',
         showBack: true,
         backLabel: '返回',
-        onBack: () => router.back(),
+        onBack: () => MistStage.back(),
       })
       if (!this.accessChecked) {
         WpStateView({

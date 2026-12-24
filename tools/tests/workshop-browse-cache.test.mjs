@@ -211,7 +211,7 @@ test('submitted Workshop references route only validated IDs and pasted URLs nev
       .map(sig => methodBody(search, sig)).join('\n') + '} Page'), {
     isWorkshopLinkInput, workshopReferenceId, SearchState: { REFERENCE: 9 }, clearTimeout() {},
     setTimeout() { throw Error('URL must stay on device'); },
-    router: { pushUrl(v) { routes.push(v); return Promise.resolve(); } },
+    MistStage: { push(v) { routes.push(v); return Promise.resolve(); } },
   });
   const p = Object.assign(new Page(), { debounceTimer: -1, requestSequence: 2, items: ['old'],
     searchText: 'https://steamcommunity.com/sharedfiles/filedetails/?id=42&extra=fixture-only' });

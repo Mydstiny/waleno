@@ -3,6 +3,9 @@
  *
  * HarmonyOS 6 沉浸式窗口 + 响应式断点 + 跟随系统主题。
  */
+import { DEBUG } from 'BuildProfile';
+import { MistStage } from '../common/MistTransition';
+import { setTwinMotionScale } from '../common/TwinClock';
 import { loadBackendToken } from '../services/BackendAccess';
 import { AbilityConstant, ConfigurationConstant, UIAbility, Want, Configuration } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -39,6 +42,7 @@ export default class EntryAbility extends UIAbility {
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     SystemMotionPreference.start();
+    this.takeTwinScale(want);
     // 先确定设备能力，页面据此决定开放哪些功能。
     loadMotionCapability(this.context.getApplicationContext());
     loadStartupGuide(this.context.getApplicationContext());
@@ -128,7 +132,14 @@ export default class EntryAbility extends UIAbility {
     hilog.info(DOMAIN, TAG, 'Ability onDestroy');
   }
 
+  /** 数字孪生平台放慢动画，只在调试包生效。 */
+  private takeTwinScale(want: Want): void {
+    const scale: Object | undefined = want.parameters?.['twinMotionScale'];
+    if (DEBUG && scale !== undefined) { hilog.info(DOMAIN, 'WLTwin', '[TWIN_CLOCK] scale=%{public}s', String(setTwinMotionScale(Number(String(scale))))); }
+  }
+
   onNewWant(want: Want, _launch: AbilityConstant.LaunchParam): void {
+    this.takeTwinScale(want);
     if (want.parameters?.['wallpaperShareReceive'] !== true || !hasPendingWallpaperShare()) { return; }
     AppStorage.setOrCreate<number>('requestedMainTab', 1);
     try {
@@ -144,6 +155,7 @@ export default class EntryAbility extends UIAbility {
         hilog.error(DOMAIN, TAG, '加载页面失败: code=%{public}d', err.code);
         return;
       }
+      try { MistStage.install(windowStage.getMainWindowSync()); } catch (_e) { /* 无法叠加时使用普通过渡。 */ }
       this.initImmersiveWindow();
     });
   }

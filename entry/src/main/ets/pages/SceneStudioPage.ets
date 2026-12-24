@@ -4,13 +4,11 @@
  * 路由参数：scenePath（scene.pkg、.mpkg 或场景 JSON）、title、resourceSource。
  * 渲染器打不开时，解包的场景 JSON 可以退回图层基础预览（SceneRendererPage）。
  */
-import { mistVeilLayer } from '../components/MistVeil';
-import { MIST_IN_MS, MIST_OUT_MS, mistInCurve, MistModifier, mistOutCurve, MistRoute } from '../common/MistTransition';
-import { LiquidMotion } from '../common/LiquidMotion';
+import { MistStage } from '../common/MistTransition';
 import { display, router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { image } from '@kit.ImageKit';
-import { fileIo } from '@kit.CoreFileKit';
+import { fileIo, fileUri } from '@kit.CoreFileKit';
 import { media } from '@kit.MediaKit';
 import { translateAppText } from '../common/AppI18n';
 import { LiveConvertOptions, LiveConvertPanel } from '../components/LiveConvertPanel';
@@ -25,11 +23,12 @@ const TEXT_1: string = 'rgba(255,255,255,0.94)';
 const TEXT_2: string = 'rgba(255,255,255,0.7)';
 const CHIP_BG: string = 'rgba(20,20,26,0.55)';
 
+/** 场景提交后第一帧上屏所需的时间余量。 */
+const FIRST_FRAME_MS: number = 180;
+
 @Entry
 @Component
 struct SceneStudioPage {
-  @State private mist: MistModifier = new MistModifier();
-  private mistRoute: MistRoute = new MistRoute();
   @StorageLink('appLanguage') appLanguage: string = 'zh';
   @StorageProp('appInBackground') @Watch('syncPlayback') appInBackground: boolean = false;
   @StorageProp('topRectHeight') topRectHeight: number = 0;
@@ -42,6 +41,11 @@ struct SceneStudioPage {
   @State private missing: string[] = [];
   @State private hasSound: boolean = false;
   @State private soundOn: boolean = false;
+  private posterPath: string = '';
+  /** 第一帧上屏前由预览图垫底。 */
+  @State private drawn: boolean = false;
+  @State private slow: boolean = false;
+  private slowTimer: number = -1;
   private soundPath: string = '';
   private soundVolume: number = 1;
   private player: media.AVPlayer | null = null;
@@ -62,11 +66,19 @@ struct SceneStudioPage {
   private tr(text: string): string { return translateAppText(text, this.appLanguage); }
   private ctx(): common.UIAbilityContext { return getContext(this) as common.UIAbilityContext; }
 
+  onBackPress(): boolean { return MistStage.backPressed(); }
+
   aboutToAppear(): void {
     this.active = true;
     const params: Record<string, Object> = (router.getParams() ?? {}) as Record<string, Object>;
     this.scenePath = typeof params['scenePath'] === 'string' ? params['scenePath'] as string : '';
     this.title = typeof params['title'] === 'string' ? (params['title'] as string).replace(/\.(mpkg|pkg|json)$/i, '') : '';
+    const poster: Object = params['previewPath'];
+    if (typeof poster === 'string' && poster.length > 0) {
+      this.posterPath = fileUri.getUriFromPath(poster);
+      MistStage.hold();
+    }
+    this.slowTimer = setTimeout((): void => { this.slow = true; }, 1500);
     const source: Object = params['resourceSource'];
     this.resourceSource = parseWallpaperResourceSource(typeof source === 'string' ? source : '');
     this.controller.changed = (id: string, w: number, h: number): void => {
@@ -85,6 +97,7 @@ struct SceneStudioPage {
 
   aboutToDisappear(): void {
     this.active = false;
+    clearTimeout(this.slowTimer);
     this.engine?.close();
     this.engine = null;
     this.releaseSound();
@@ -112,7 +125,7 @@ struct SceneStudioPage {
     }
     if (!this.active) { engine?.close(); return; }
     this.loading = false;
-    if (engine === null) { this.failed = true; return; }
+    if (engine === null) { this.failed = true; MistStage.ready(); return; }
     this.engine = engine;
     this.missing = sceneIssueLabels(engine.report.issues);
     this.prepareSound(engine);
@@ -181,6 +194,7 @@ struct SceneStudioPage {
     if (this.engine === null || this.surfaceId.length === 0 || this.surfaceW < 2 || this.surfaceH < 2) { return; }
     this.engine.show(this.surfaceId, this.surfaceW, this.surfaceH, this.cover);
     this.syncPlayback();
+    if (!this.drawn) { setTimeout((): void => { this.drawn = true; MistStage.ready(); }, FIRST_FRAME_MS); }
   }
 
   private syncPlayback(): void {
@@ -239,12 +253,21 @@ struct SceneStudioPage {
         })
         .onTouch((event: TouchEvent): void => { this.touch(event); })
 
-      if (this.loading) {
-        Column({ space: 12 }) {
-          LoadingProgress().width(40).height(40).color(TEXT_1)
-          Text(this.tr('正在打开场景…')).fontSize(14).fontColor(TEXT_2)
-        }.width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor('#0B0B0F')
-      } else if (this.failed) {
+      if (!this.drawn && !this.failed) {
+        // 先看到作品预览图，场景画出第一帧后再淡入；打开偏慢时才显示进度。
+        Stack() {
+          if (this.posterPath.length > 0) {
+            Image(this.posterPath).width('100%').height('100%').objectFit(ImageFit.Cover).blur(36).scale({ x: 1.15, y: 1.15 }).accessibilityLevel('no')
+              .onComplete((): void => { MistStage.ready(); }).onError((): void => { MistStage.ready(); })
+          }
+          if (this.slow) {
+            LoadingProgress().width(36).height(36).color(TEXT_1).transition(TransitionEffect.OPACITY.animation({ duration: 300 }))
+              .accessibilityText(this.tr('正在打开场景…'))
+          }
+        }.width('100%').height('100%').clip(true).backgroundColor('#0B0B0F').hitTestBehavior(HitTestMode.None)
+        .transition(TransitionEffect.OPACITY.animation({ duration: 700, curve: Curve.EaseInOut }))
+      }
+      if (this.failed) {
         Column({ space: 12 }) {
           SymbolGlyph($r('sys.symbol.exclamationmark_triangle_fill')).fontSize(44).fontColor([TEXT_2])
           Text(this.tr('这个场景暂时无法渲染')).fontSize(18).fontWeight(FontWeight.Medium).fontColor(TEXT_1)
@@ -252,7 +275,7 @@ struct SceneStudioPage {
           if (this.scenePath.toLowerCase().endsWith('.json')) {
             Button(this.tr('打开基础预览')).fontSize(15).fontColor(TEXT_1).backgroundColor('rgba(255,255,255,0.14)')
               .onClick((): void => {
-                router.replaceUrl({ url: 'pages/SceneRendererPage',
+                MistStage.replace({ url: 'pages/SceneRendererPage',
                   params: { scenePath: this.scenePath, title: this.title, resourceSource: this.resourceSource } }).catch((): void => {});
               })
           }
@@ -261,7 +284,7 @@ struct SceneStudioPage {
 
       Column({ space: 8 }) {
         Row({ space: 10 }) {
-          this.roundButton($r('sys.symbol.chevron_left'), '返回', (): void => { router.back(); })
+          this.roundButton($r('sys.symbol.chevron_left'), '返回', (): void => { MistStage.back(); })
           Text(this.title).fontSize(17).fontWeight(FontWeight.Medium).fontColor(TEXT_1).layoutWeight(1).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis }).textShadow({ radius: 8, color: 'rgba(0,0,0,0.5)' })
           if (!this.loading && !this.failed && !this.converting) {
@@ -307,24 +330,12 @@ struct SceneStudioPage {
     }
     .width('100%').height('100%').backgroundColor('#0B0B0F')
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-    .overlay(mistVeilLayer({ amount: this.mist.amount }))
-    .attributeModifier(this.mist)
   }
 
-  /** 雾散雾聚：旧页在下方化成雾，新页在上方由雾变清；返回时相反。 */
+  /** 切换由雾化舞台负责；无法绘制雾时短暂淡入。 */
   pageTransition() {
-    PageTransitionEnter({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(0)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionEnter({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(1)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistOutCurve() })
-      .opacity(1)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_OUT_MS), curve: mistOutCurve() })
-      .opacity(0)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
+    PageTransitionEnter({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(0)
+    PageTransitionExit({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(1)
   }
 }
 

@@ -11,6 +11,7 @@
 任务 ID 格式: task_{workshop_id}_{timestamp}_{rand}
 """
 import asyncio
+import json
 import os
 import re
 import secrets
@@ -507,8 +508,50 @@ def _reserve_archive(path: Path, size: int):
                 del _outstanding[device]
 
 
-async def _watch_download(process: asyncio.subprocess.Process) -> None:
-    drain = asyncio.create_task(_read_bounded_stderr(process))
+_PERCENT_RE = re.compile(rb"^\s*(\d{1,3}(?:\.\d+)?)%\s")
+_LOGIN_MARKS = (b"unable to login", b"enter account password", b"invalidpassword", b"login denied", b"accessdenied", b"invalid password")
+_OWNER_MARK = b"is not available from this account"
+# 最近一次下载反映出的 Steam 会话状态：unknown / ready / expired。
+_steam_state = "unknown"
+
+
+def steam_state() -> str:
+    """没有配置账号时为 missing；其余取最近一次下载的结果。"""
+    return _steam_state if settings.steam_username else "missing"
+
+
+async def _follow_output(stream: asyncio.StreamReader, record: "TaskRecord", marks: set[str]) -> None:
+    """读取下载器输出：百分比换算为任务进度，并记下登录或授权失败。内容不写日志，账号名不外传。"""
+    global _steam_state
+    rest = b""
+    while chunk := await stream.read(4096):
+        *lines, rest = (rest + chunk).split(b"\n")
+        rest = rest[-4096:]
+        # 要求输入密码时不会换行，最后一段也要检查。
+        for line in (*lines, rest):
+            found = _PERCENT_RE.match(line)
+            if found:
+                _steam_state = "ready"
+                share = min(100.0, float(found.group(1)))
+                record.progress = max(record.progress, min(70, 10 + int(share * 0.6)))
+                continue
+            text = line.lower()
+            if any(mark in text for mark in _LOGIN_MARKS):
+                marks.add("login")
+            elif _OWNER_MARK in text:
+                marks.add("owner")
+
+
+async def _watch_download(process: asyncio.subprocess.Process, record: "TaskRecord | None" = None,
+                          marks: set[str] | None = None) -> None:
+    async def read_all() -> None:
+        output = getattr(process, "stdout", None)
+        if output is None or record is None or marks is None:
+            await _read_bounded_stderr(process)
+        else:
+            await asyncio.gather(_read_bounded_stderr(process), _follow_output(output, record, marks))
+
+    drain = asyncio.create_task(read_all())
     try:
         while not drain.done():
             done, _ = await asyncio.wait({drain}, timeout=0.5)
@@ -671,6 +714,67 @@ async def withdraw_workshop(workshop_id: str) -> bool:
     for process in processes:
         _schedule_kill_escalation(process)
     return purged
+
+
+def _package_label(path: Path) -> tuple[str, str]:
+    """从包内 project.json 取标题与类型；读不出时留空，由客户端显示编号。"""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            info = archive.getinfo("project.json")
+            if info.file_size > 1024 * 1024:
+                return "", ""
+            project = json.loads(archive.read(info).decode("utf-8-sig"))
+        title, kind = project.get("title"), project.get("type")
+        return (title.strip()[:200] if isinstance(title, str) else ""), (kind.lower()[:20] if isinstance(kind, str) else "")
+    except (OSError, KeyError, ValueError, AttributeError, zipfile.BadZipFile):
+        return "", ""
+
+
+def list_cached_packages(limit: int = 500) -> list[dict]:
+    """服务器上已存的作品，最近使用的在前。"""
+    found = []
+    try:
+        entries = list(Path(settings.storage_dir).iterdir())
+    except OSError:
+        return []
+    for path in entries:
+        if path.suffix.lower() != ".zip" or not path.stem.isdigit() or path.is_symlink() or not path.is_file():
+            continue
+        try:
+            info = path.stat()
+        except OSError:
+            continue
+        found.append((info.st_mtime, info.st_size, path))
+    found.sort(key=lambda item: item[0], reverse=True)
+    items = []
+    for used_at, size, path in found[:limit]:
+        title, kind = _package_label(path)
+        items.append({"workshop_id": path.stem, "title": title, "wallpaper_type": kind, "size_bytes": size, "used_at": int(used_at)})
+    return items
+
+
+async def delete_cached_packages(workshop_id: str | None = None) -> tuple[int, int]:
+    """删除一件或全部已存作品，返回 (件数, 字节数)；正在处理的作品保留。"""
+    async with _task_lock:
+        busy = _active_workshop_ids()
+        targets = [workshop_id] if workshop_id is not None else [item["workshop_id"] for item in await asyncio.to_thread(list_cached_packages, 100000)]
+        count = freed = 0
+        for item in targets:
+            path = _make_storage_path(item)
+            if item in busy or path.is_symlink() or not path.is_file():
+                continue
+            size = _file_size(path)
+            try:
+                path.unlink()
+            except OSError:
+                continue
+            count += 1
+            freed += size
+        return count, freed
+
+
+def list_active_tasks() -> list[DownloadTaskResponse]:
+    return [record.to_response() for record in _tasks.values() if record.active and not record.cancel_requested]
 
 
 def get_queue_stats() -> tuple[int, int]:
@@ -920,9 +1024,10 @@ async def _run_depot_downloader(record: TaskRecord, work_dir: Path) -> None:
         *cmd,
         # 会话失效时下载器会要求输入密码；没有输入可读，立即失败而不是一直等待。
         stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
+    marks: set[str] = set()
     async with _task_lock:
         record._process = process
         cancelled_after_spawn = record.cancel_requested
@@ -934,7 +1039,7 @@ async def _run_depot_downloader(record: TaskRecord, work_dir: Path) -> None:
             raise DownloadCancelled()
 
         await asyncio.wait_for(
-            _watch_download(process),
+            _watch_download(process, record, marks),
             timeout=settings.download_timeout_seconds,
         )
     except DiskCapacityError:
@@ -956,6 +1061,13 @@ async def _run_depot_downloader(record: TaskRecord, work_dir: Path) -> None:
 
     if record.cancel_requested:
         raise DownloadCancelled()
+
+    if "login" in marks and settings.steam_username:
+        global _steam_state
+        _steam_state = "expired"
+        raise RuntimeError("STEAM_LOGIN_REQUIRED: Steam 登录已失效，请在服务器上重新扫码登录")
+    if "owner" in marks:
+        raise RuntimeError("STEAM_NOT_OWNED: 这个 Steam 账号没有 Wallpaper Engine")
 
     if process.returncode != 0:
         if process.returncode < 0:

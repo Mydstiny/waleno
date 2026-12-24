@@ -19,6 +19,18 @@
     {
       "name": "write_media_permission_reason",
       "value": "用于将下载的壁纸保存到系统相册"
+    },
+    {
+      "name": "motion_card_name",
+      "value": "动态卡片"
+    },
+    {
+      "name": "motion_card_description",
+      "value": "在桌面循环播放本地库里的作品"
+    },
+    {
+      "name": "motion_card_empty",
+      "value": "在本地库打开视频作品，选择“更多导出 → 桌面动态卡片”"
     }
   ]
 }

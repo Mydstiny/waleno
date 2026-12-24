@@ -3,7 +3,7 @@
  *
  * 统一二级页标题、返回和右侧操作。
  */
-import { router } from '@kit.ArkUI';
+import { MistStage } from '../common/MistTransition';
 import { hexToRgba, Palette, paletteFor } from '../common/Theme';
 import { WpFont, WpLayout, WpSpacing, wpColor } from '../common/DesignTokens';
 import { translateAppText } from '../common/AppI18n';
@@ -50,7 +50,7 @@ export struct WpTopBar {
             this.onBack();
             return;
           }
-          router.back();
+          MistStage.back();
         })
       } else {
         Row().width(68)

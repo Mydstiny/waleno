@@ -6,7 +6,7 @@
  * 页面内容由 contentBuilder 提供，必须是绑定 scroller 的可滚动容器，并在顶部
  * 留出 immersiveHeaderInset(topRectHeight) 的空白，让内容从标题栏下方开始。
  */
-import { router } from '@kit.ArkUI';
+import { MistStage } from '../common/MistTransition';
 import { HdsNavigation, HdsNavigationTitleMode, hdsMaterial, ScrollEffectType } from '@kit.UIDesignKit';
 import { hexToRgba, Palette, paletteFor } from '../common/Theme';
 import { translateAppText } from '../common/AppI18n';
@@ -61,7 +61,7 @@ export struct WpImmersiveSubPage {
           this.onBack();
           return;
         }
-        router.back();
+        MistStage.back();
       })
 
       Column({ space: 2 }) {

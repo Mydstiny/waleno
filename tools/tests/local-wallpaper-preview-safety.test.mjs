@@ -161,7 +161,7 @@ test('local library cards distinguish animated-image first-frame downgrades', ()
 
 test('local preview gives Web, Scene and video truthful next-step copy', () => {
   assert.match(preview, /private unsupportedSystemActionLabel\(\): string {[\s\S]*动态壁纸能力未开放[\s\S]*Web 壁纸仅支持应用内预览[\s\S]*Scene 壁纸仅支持应用内预览/);
-  assert.match(preview, /private unsupportedMediaHint\(\): string {[\s\S]*视频仅支持应用内循环预览[\s\S]*Web 壁纸仅在应用内本地沙箱预览[\s\S]*Scene 壁纸仅在应用内受限预览/);
+  assert.match(preview, /private unsupportedMediaHint\(\): string {[\s\S]*视频仅支持应用内循环预览[\s\S]*网页壁纸在应用内运行[\s\S]*Scene 壁纸仅在应用内受限预览/);
   assert.match(preview, /this\.isStaticSupported \? '前往设置壁纸' : this\.unsupportedSystemActionLabel\(\)/);
   assert.match(preview, /private isWebSource\(\): boolean {/);
   assert.match(preview, /private isSceneSource\(\): boolean {/);

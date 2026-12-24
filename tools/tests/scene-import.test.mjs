@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readEtsSource } from './ets-source.mjs';
 import test from 'node:test';
+import { loadEtsModule } from './ets-module.mjs';
 
 const localPage = readEtsSource(new URL('../../entry/src/main/ets/pages/MyWallpapersPage.ets', import.meta.url),
   'utf8',
@@ -87,15 +88,14 @@ test('Scene project.json can enter the local library and truthful renderer state
   assert.match(scenePage, /Math\.abs\(value\) <= 1/);
 });
 
-test('Web and Scene previews stay local, sandboxed and outside system wallpaper apply', () => {
-  // onlineImageAccess(false) 会连本地图片一起拦掉；远程请求统一由拦截器挡下，跨文件加载只放行作品自己的目录。
-  assert.match(sandboxPage, /if \(this\.isRemoteRequest\(lowerUrl\)\) \{[\s\S]{0,120}return this\.blockedResponse\(\);/);
+test('Web wallpapers go online but only read their own files, and neither preview touches the system wallpaper', () => {
+  // 可以正常联网；本机、局域网和其他作品的文件仍由拦截器挡下。
+  assert.match(sandboxPage, /if \(isOpenWebUrl\(lowerUrl\)\) \{ return null; \}/);
+  assert.doesNotMatch(sandboxPage, /沙箱模式|远程资源不可用|开始本次预览/);
   assert.match(sandboxPage, /setPathAllowingUniversalAccess\(\[`\$\{root\}\$\{name\}`\]\)/);
-  assert.match(sandboxPage, /\.databaseAccess\(false\)/);
   assert.match(sandboxPage, /\.fileAccess\(true\)/);
   assert.match(sandboxPage, /\.multiWindowAccess\(false\)/);
   assert.match(sandboxPage, /\.allowWindowOpenMethod\(false\)/);
-  assert.match(sandboxPage, /private isRemoteRequest\(lowerUrl: string\): boolean/);
   assert.match(sandboxPage, /blockedResponse\.setResponseCode\(403\)/);
   assert.match(sandboxPage, /仅支持应用内已导入的 HTML 壁纸/);
   assert.match(sandboxPage, /wallpaperRoot: string = `\$\{filesDir\}\/\$\{LOCAL_WALLPAPER_DIRECTORY\}\/`/);
@@ -109,9 +109,17 @@ test('Web and Scene previews stay local, sandboxed and outside system wallpaper 
 test('Web and Scene previews preserve resource provenance in their local surfaces', () => {
   assert.match(sandboxPage, /@State resourceSource: WallpaperResourceSource = WallpaperResourceSource\.LOCAL_IMPORT;/);
   assert.match(sandboxPage, /this\.resourceSource = parseWallpaperResourceSource/);
-  assert.match(sandboxPage, /来源：\$\{wallpaperResourceSourceLabel\(this\.resourceSource\)\}/);
+  assert.match(sandboxPage, /resourceSource: this\.resourceSource/);
   assert.match(scenePage, /@State resourceSource: WallpaperResourceSource = WallpaperResourceSource\.LOCAL_IMPORT;/);
   assert.match(scenePage, /this\.resourceSource = parseWallpaperResourceSource/);
   assert.match(scenePage, /Text\(`来源：\$\{wallpaperResourceSourceLabel\(this\.resourceSource\)\}`\)/);
   assert.match(scenePage, /来源\$\{wallpaperResourceSourceLabel\(this\.resourceSource\)\}/);
+});
+
+test('web wallpapers reach the public web but never this device or the local network', async () => {
+  const { isOpenWebUrl } = await loadEtsModule(new URL('../../entry/src/main/ets/model/WebWallpaperRuntime.ets', import.meta.url).pathname);
+  for (const url of ['https://cdn.example.com/a.js', 'http://example.org:8080/x', 'wss://live.example.com', 'https://8.8.8.8/x']) { assert.equal(isOpenWebUrl(url), true, url); }
+  for (const url of ['http://localhost:3000', 'http://127.0.0.1/', 'http://10.0.0.2', 'http://172.20.1.1', 'http://192.168.1.1/admin', 'http://169.254.169.254/',
+    'http://100.100.100.100', 'http://[::1]/', 'http://2130706433/', 'http://0x7f.0.0.1/', 'http://router/', 'http://nas.local/', 'https://user@192.168.1.1/',
+    'file:///data/x', 'javascript:1']) { assert.equal(isOpenWebUrl(url), false, url); }
 });

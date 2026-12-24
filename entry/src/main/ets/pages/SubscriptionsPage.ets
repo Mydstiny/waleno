@@ -4,10 +4,7 @@
  * 通过本地 WebView JS 注入读取 Steam 社区订阅。
  * 不上传 Cookie/Token, 仅提取 workshop ID 列表。
  */
-import { mistVeilLayer } from '../components/MistVeil';
-import { MIST_IN_MS, MIST_OUT_MS, mistInCurve, MistModifier, mistOutCurve, MistRoute } from '../common/MistTransition';
-import { LiquidMotion } from '../common/LiquidMotion';
-import { router } from '@kit.ArkUI';
+import { MistStage } from '../common/MistTransition';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Palette, paletteFor } from '../common/Theme';
 import { WallpaperItem } from '../model/WallpaperItem';
@@ -53,8 +50,6 @@ const RESOLVE_LOAD_TIMEOUT_MS: number = 90000;
 @Entry
 @Component
 struct SubscriptionsPage {
-  @State private mist: MistModifier = new MistModifier();
-  private mistRoute: MistRoute = new MistRoute();
   @StorageLink('appLanguage') appLanguage: string = 'zh';
   private tr(text: string): string {
     return translateAppText(text, this.appLanguage);
@@ -217,6 +212,8 @@ struct SubscriptionsPage {
     this.bridgeRef = null;
   }
 
+  onBackPress(): boolean { return MistStage.backPressed(); }
+
   aboutToAppear(): void {
     this.isActive = true;
     this.resetRouteState();
@@ -248,7 +245,7 @@ struct SubscriptionsPage {
         showBack: true,
         backLabel: '返回',
         onBack: () => {
-          router.back();
+          MistStage.back();
         },
       })
 
@@ -324,24 +321,12 @@ struct SubscriptionsPage {
     }
     .width('100%')
     .height('100%')
-    .overlay(mistVeilLayer({ amount: this.mist.amount }))
-    .attributeModifier(this.mist)
   }
 
-  /** 雾散雾聚：旧页在下方化成雾，新页在上方由雾变清；返回时相反。 */
+  /** 切换由雾化舞台负责；无法绘制雾时短暂淡入。 */
   pageTransition() {
-    PageTransitionEnter({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(0)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionEnter({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(1)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistOutCurve() })
-      .opacity(1)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_OUT_MS), curve: mistOutCurve() })
-      .opacity(0)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
+    PageTransitionEnter({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(0)
+    PageTransitionExit({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(1)
   }
 
   @Builder
@@ -416,7 +401,7 @@ struct SubscriptionsPage {
         items: this.items,
         visibleItemCount: this.visibleItemCount,
         onCardClick: (clickedItem: WallpaperItem) => {
-          router.pushUrl({
+          MistStage.push({
             url: 'pages/DetailPage',
             params: {
               workshopId: clickedItem.workshopId,
@@ -489,7 +474,7 @@ struct SubscriptionsPage {
   }
 
   private openNetworkSettings(): void {
-    router.replaceUrl({ url: 'pages/Index', params: { initialTab: 3 } }).catch((_error: Error) => {
+    MistStage.replace({ url: 'pages/Index', params: { initialTab: 3 } }).catch((_error: Error) => {
       hilog.warn(DOMAIN, TAG, 'Navigate to network settings failed');
     });
   }
@@ -506,7 +491,7 @@ struct SubscriptionsPage {
       onAction: () => {
         if (this.hasSession) {
           // 空态的首要下一步是发现可订阅内容；返回主壳时不保留无内容页面。
-          router.replaceUrl({ url: 'pages/Index', params: { initialTab: 0 } }).catch((_error: Error) => {
+          MistStage.replace({ url: 'pages/Index', params: { initialTab: 0 } }).catch((_error: Error) => {
             hilog.warn(DOMAIN, TAG, 'Navigate to discover from subscriptions failed');
           });
         } else {

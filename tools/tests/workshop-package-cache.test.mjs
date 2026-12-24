@@ -225,7 +225,7 @@ test('detail page reflects an existing package cache and routes to Downloads', (
   assert.match(detail, /isPackageCached: boolean = false/);
   assert.match(detail, /已保存 · 查看下载/);
   assert.match(detail, /initialTab: 1/);
-  assert.match(detail, /router\.replaceUrl\(\{ url: 'pages\/Index', params: \{ initialTab: 1 \} \}\)/);
+  assert.match(detail, /MistStage\.replace\(\{ url: 'pages\/Index', params: \{ initialTab: 1 \} \}\)/);
   assert.match(detail, /this\.isPackageCached = true/);
   assert.match(detail, /@StorageLink\('localWallpaperDataVersion'\) @Watch\('onLocalWallpaperDataVersionChange'\)/);
   assert.match(detail, /@StorageLink\('workshopPackageCacheVersion'\) @Watch\('onWorkshopPackageCacheVersionChange'\)/);

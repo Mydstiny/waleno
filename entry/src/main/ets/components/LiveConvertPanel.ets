@@ -4,7 +4,8 @@
  * 宿主提供取帧能力（begin / read / end），本组件负责参数、进度、取消与结果去向。
  * 转换结果是普通视频：可以继续做成动态照片，也可以存进本地壁纸。
  */
-import { promptAction, router } from '@kit.ArkUI';
+import { MistStage } from '../common/MistTransition';
+import { promptAction } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { fileUri } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
@@ -125,7 +126,7 @@ export struct LiveConvertPanel {
   }
 
   private openMotion(): void {
-    router.pushUrl({ url: 'pages/MotionWallpaperPage',
+    MistStage.push({ url: 'pages/MotionWallpaperPage',
       params: { filePath: this.outputPath, fileName: this.clipName(), sourceType: 'video', startMs: 0 } })
       .catch((): void => { this.toast('页面打开失败，请稍后重试'); });
   }

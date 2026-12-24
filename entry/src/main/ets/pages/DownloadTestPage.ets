@@ -4,7 +4,7 @@
  * T-004A: 验证 下载 → 保存到系统相册 的完整链路。
  * 应用 GlassmorphicCard + Indigo 品牌色 + 深色主题 + Lucide 图标。
  */
-import { router } from '@kit.ArkUI';
+import { MistStage } from '../common/MistTransition';
 import { saveImageToAlbum, downloadAndSaveToAlbum, MediaSaveResult } from '../services/MediaSaveService';
 import { GlassmorphicCard } from '../components/GlassmorphicCard';
 import { WpTopBar } from '../components/WpTopBar';
@@ -61,7 +61,7 @@ struct DownloadTestPage {
         title: '媒体保存探针',
         showBack: true,
         backLabel: '返回',
-        onBack: () => router.back(),
+        onBack: () => MistStage.back(),
       })
 
       Scroll() {

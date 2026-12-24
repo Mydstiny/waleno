@@ -21,7 +21,7 @@ async def test_config_returns_download_disabled(client):
         "合规开关必须默认关闭 (WPE_DOWNLOAD_ENABLED=false)"
     )
     assert data["downloader_available"] is False
-    assert data["backend_version"] == "0.1.0"
+    assert data["backend_version"] == "0.2.0"
     # steam_api_key_configured 在测试环境应为 false (未设置 WPE_STEAM_API_KEY)
     assert data["steam_api_key_configured"] is False
     assert data["cache_quota_bytes"] > 0

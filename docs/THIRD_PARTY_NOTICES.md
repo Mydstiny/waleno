@@ -20,6 +20,10 @@
 | FastAPI、Uvicorn、Pydantic 等 | `backend/requirements.txt` | 见各自项目 | 后端运行依赖 |
 | Hypium、Hamock | `oh-package.json5` | Apache-2.0 | 客户端开发依赖 |
 
+## 页面切换效果
+
+`entry/src/main/cpp/mist/` 是独立编写的实现，思路参考 SwiftUI 的 blurReplace、[gl-transitions](https://github.com/gl-transitions/gl-transitions) 的 DefocusBlur 和 Jimenez 2014 年的多级泛光方法，没有复制代码。
+
 ## 场景引擎
 
 `entry/src/main/cpp/wpscene/` 是独立编写的实现。作品自带的着色器和脚本由用户的壁纸包提供，仓库不包含 Wallpaper Engine 的程序、着色器或素材。

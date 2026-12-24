@@ -4,10 +4,7 @@
  * 显示用户收藏的 Workshop 壁纸 (需 Steam 登录)。
  * 数据通过本地 WebView 登录态读取, 不上传 Cookie/Token。
  */
-import { mistVeilLayer } from '../components/MistVeil';
-import { MIST_IN_MS, MIST_OUT_MS, mistInCurve, MistModifier, mistOutCurve, MistRoute } from '../common/MistTransition';
-import { LiquidMotion } from '../common/LiquidMotion';
-import { router } from '@kit.ArkUI';
+import { MistStage } from '../common/MistTransition';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppTheme, Palette, paletteFor } from '../common/Theme';
 import { WallpaperItem } from '../model/WallpaperItem';
@@ -46,8 +43,6 @@ const RESOLVE_LOAD_TIMEOUT_MS: number = 90000;
 @Entry
 @Component
 struct FavoritesPage {
-  @State private mist: MistModifier = new MistModifier();
-  private mistRoute: MistRoute = new MistRoute();
   @StorageLink('appLanguage') appLanguage: string = 'zh';
   private tr(text: string): string {
     return translateAppText(text, this.appLanguage);
@@ -210,6 +205,8 @@ struct FavoritesPage {
     this.bridgeRef = null;
   }
 
+  onBackPress(): boolean { return MistStage.backPressed(); }
+
   aboutToAppear(): void {
     this.isActive = true;
     this.resetRouteState();
@@ -241,7 +238,7 @@ struct FavoritesPage {
         showBack: true,
         backLabel: '返回',
         onBack: () => {
-          router.back();
+          MistStage.back();
         },
       })
 
@@ -315,24 +312,12 @@ struct FavoritesPage {
     }
     .width('100%')
     .height('100%')
-    .overlay(mistVeilLayer({ amount: this.mist.amount }))
-    .attributeModifier(this.mist)
   }
 
-  /** 雾散雾聚：旧页在下方化成雾，新页在上方由雾变清；返回时相反。 */
+  /** 切换由雾化舞台负责；无法绘制雾时短暂淡入。 */
   pageTransition() {
-    PageTransitionEnter({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(0)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionEnter({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistInCurve() })
-      .opacity(1)
-      .onEnter((_type?: RouteType, progress?: number): void => { this.mistRoute.enter(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Push, duration: LiquidMotion.duration(MIST_IN_MS), curve: mistOutCurve() })
-      .opacity(1)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
-    PageTransitionExit({ type: RouteType.Pop, duration: LiquidMotion.duration(MIST_OUT_MS), curve: mistOutCurve() })
-      .opacity(0)
-      .onExit((_type?: RouteType, progress?: number): void => { this.mistRoute.leave(this.getUIContext(), this.mist, progress ?? 1); })
+    PageTransitionEnter({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(0)
+    PageTransitionExit({ type: RouteType.None, duration: MistStage.pageMs() }).opacity(1)
   }
 
   @Builder
@@ -403,7 +388,7 @@ struct FavoritesPage {
         items: this.items,
         visibleItemCount: this.visibleItemCount,
         onCardClick: (clickedItem: WallpaperItem) => {
-          router.pushUrl({
+          MistStage.push({
             url: 'pages/DetailPage',
             params: {
               workshopId: clickedItem.workshopId,
@@ -476,7 +461,7 @@ struct FavoritesPage {
   }
 
   private openNetworkSettings(): void {
-    router.replaceUrl({ url: 'pages/Index', params: { initialTab: 3 } }).catch((_error: Error) => {
+    MistStage.replace({ url: 'pages/Index', params: { initialTab: 3 } }).catch((_error: Error) => {
       hilog.warn(DOMAIN, TAG, 'Navigate to network settings failed');
     });
   }
@@ -492,7 +477,7 @@ struct FavoritesPage {
       actionLabel: '前往发现',
       onAction: () => {
         // 空态离开用户库页后不应把一个无内容的历史页面留在返回栈中。
-        router.replaceUrl({ url: 'pages/Index', params: { initialTab: 0 } }).catch((_error: Error) => {
+        MistStage.replace({ url: 'pages/Index', params: { initialTab: 0 } }).catch((_error: Error) => {
           hilog.warn(DOMAIN, TAG, 'Navigate to discover failed');
         });
       },

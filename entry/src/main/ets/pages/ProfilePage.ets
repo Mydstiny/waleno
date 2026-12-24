@@ -1,7 +1,7 @@
 /**
  * ProfilePage.ets — account and Steam library entry points.
  */
-import { router } from '@kit.ArkUI';
+import { MistStage } from '../common/MistTransition';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { wpAccent, wpColor, WpFont, WpRadius, WpSpacing, wpSheetType, wpSheetWidth } from '../common/DesignTokens';
 import { WpPage } from '../components/WpPage';
@@ -388,7 +388,7 @@ export struct ProfilePage {
         hilog.info(DOMAIN, TAG, 'Login required for profile route');
         return;
       }
-      router.pushUrl({ url: item.routeUrl }).catch((_error: Error) => {
+      MistStage.push({ url: item.routeUrl }).catch((_error: Error) => {
         hilog.warn(DOMAIN, TAG, 'Open profile route failed');
       });
     })

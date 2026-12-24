@@ -64,7 +64,7 @@ test('internal return routes target the discover tab after navigation is reduced
   for (const fileName of ['FavoritesPage.ets', 'RecentWallpapersPage.ets']) {
     const page = readEtsSource(new URL(`../../entry/src/main/ets/pages/${fileName}`, import.meta.url), 'utf8');
     assert.match(page, /params: \{ initialTab: 0 \}/, fileName);
-    assert.match(page, /router\.replaceUrl\(\{ url: 'pages\/Index', params: \{ initialTab: 0 \} \}\)/, fileName);
+    assert.match(page, /MistStage\.replace\(\{ url: 'pages\/Index', params: \{ initialTab: 0 \} \}\)/, fileName);
     assert.doesNotMatch(page, /params: \{ initialTab: 1 \}/, fileName);
   }
 });
@@ -396,7 +396,7 @@ test('Steam library login preserves the originally requested route', () => {
   assert.match(index, /@State pendingSteamLibraryRoute: string = '';/);
   assert.match(index, /this\.pendingSteamLibraryRoute = this\.isSteamLibraryRoute\(routeUrl\) \? routeUrl : '';/);
   assert.match(index, /const pendingRoute: string = this\.pendingSteamLibraryRoute;/);
-  assert.match(index, /if \(pendingRoute\.length > 0\) \{[\s\S]*this\.closeSettingsSheet\(\);[\s\S]*router\.pushUrl\(\{ url: pendingRoute \}\)/);
+  assert.match(index, /if \(pendingRoute\.length > 0\) \{[\s\S]*this\.closeSettingsSheet\(\);[\s\S]*MistStage\.push\(\{ url: pendingRoute \}\)/);
   assert.match(index, /private isSteamLibraryRoute\(routeUrl: string\): boolean/);
   assert.match(index, /this\.pendingSteamLibraryRoute = '';[\s\S]*onLoginCancel/);
 });

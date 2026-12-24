@@ -159,25 +159,3 @@ test('late cancellation, deadline and decode failures release resources without 
     if(settings.apng)assert.equal(r.calls.apngClosed,1);
   }
 });
-
-const pageSource=readEtsSource(new URL('../../entry/src/main/ets/pages/MotionWallpaperPage.ets',import.meta.url));
-const signatures=['private async findLoopSeam(short: boolean = false): Promise<void> {','private async suggestAdaptive(): Promise<void> {',
-  'private cancelSeamSearch(): void {'];
-const pageScript=stripTypeScriptTypes(`class Page { ${signatures.map(s=>methodBody(pageSource,s)).join('\n')} }new Page();`);
-function pageRuntime(search=async()=>({startMs:1000,endMs:4600,improved:true,score:0,trimmedMs:400})) {
-  const calls={animated:[],video:[]},state={pro:true,revision:1};
-  const run=kind=>async options=>{calls[kind].push(options);return await search(options);};
-  const page=runInNewContext(pageScript,{searchAnimatedLoopSeam:run('animated'),searchVideoLoopSeam:run('video'),
-    PreparedVideoError:class extends Error {},
-    prepareVideoSource:async(_ctx,path)=>({path,timelineOffsetUs:0,current:()=>true,release:()=>{}}),
-    inspectVideoTransitionCapacity:async()=>null,
-    motionVideoTransitionLimit:exportPolicy.motionVideoTransitionLimit,
-    adaptiveMotionPlan:adaptive.adaptiveMotionPlan,wallpaperProSnapshot:()=>({...state}),
-    wallpaperProStillCurrent:snapshot=>snapshot.pro&&state.pro&&snapshot.revision===state.revision});
-  Object.assign(page,{advancedMotion:true,motionProAvailable:true,active:true,blocked:()=>page.analyzingSeam,appInBackground:false,analyzingSeam:false,
-    sourceKind:'animated',sourcePath:'/owned/source.gif',sourceDuration:5000,startMs:1000,sourceEndMs:0,seamGeneration:0,
-    sourceW:320,sourceH:200,sourceVideoInfo:null,quality:'smooth60',audioRoute:()=>false,pausePreview:()=>{},
-    ctx:()=>({cacheDir:'/owned/cache'}),sourceEnd:()=>page.sourceEndMs||5000,
-    layout:()=>({srcX:80,srcY:0,srcW:160,srcH:200,outW:2560,outH:1600})});
-  return {page,calls,state};
-}

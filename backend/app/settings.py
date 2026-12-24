@@ -70,7 +70,7 @@ class Settings:
     )
 
     # 后端版本
-    backend_version: str = "0.1.0"
+    backend_version: str = "0.2.0"
 
     def require_safe_exposure(self) -> None:
         """个人账号下载只能在有访问令牌或仅本机监听时启用，否则任何人都能借用这个账号。"""

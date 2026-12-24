@@ -836,6 +836,22 @@ export class ApiClientException extends Error {
  * 使用前可在 EntryAbility 中设置 baseUrl:
  *   AppStorage.setOrCreate<string>('apiBaseUrl', 'http://192.168.1.100:8000');
  */
+export interface ServerPackage {
+  workshopId: string;
+  title: string;
+  sizeBytes: number;
+  progress: number;
+}
+
+export interface ServerStatus {
+  /** ready | unknown | expired | missing */
+  steamState: string;
+  cacheUsed: number;
+  cacheQuota: number;
+  diskFree: number;
+  tasks: ServerPackage[];
+}
+
 export class ApiClient {
   /** 官方公开元数据只发送作品 ID。用户库的身份和会话始终在本地 WebView。 */
   static async publishedWorkshopDetails(ids: string[]): Promise<WallpaperItemDetail[]> {
@@ -1060,6 +1076,33 @@ export class ApiClient {
     );
     return parseJsonObject(body, 'download');
   }
+
+  /** 自建后端的状态与已存作品；需要访问令牌。 */
+  static async serverStatus(): Promise<ServerStatus> {
+    const raw: Record<string, Object> = parseJsonObject(await httpGet('/api/v1/status'), 'serverStatus');
+    const tasks: Record<string, Object>[] = Array.isArray(raw['tasks']) ? raw['tasks'] as Record<string, Object>[] : [];
+    return {
+      steamState: (raw['steam_state'] as string) ?? 'unknown',
+      cacheUsed: (raw['cache_used_bytes'] as number) ?? 0,
+      cacheQuota: (raw['cache_quota_bytes'] as number) ?? 0,
+      diskFree: (raw['disk_free_bytes'] as number) ?? 0,
+      tasks: tasks.map((task: Record<string, Object>): ServerPackage => ({ workshopId: String(task['workshop_id']), title: '', sizeBytes: 0,
+        progress: (task['progress'] as number) ?? 0 })),
+    };
+  }
+
+  static async serverPackages(): Promise<ServerPackage[]> {
+    const raw: Record<string, Object> = parseJsonObject(await httpGet('/api/v1/storage'), 'serverPackages');
+    const items: Record<string, Object>[] = Array.isArray(raw['items']) ? raw['items'] as Record<string, Object>[] : [];
+    return items.map((item: Record<string, Object>): ServerPackage => ({ workshopId: String(item['workshop_id']), title: (item['title'] as string) ?? '',
+      sizeBytes: (item['size_bytes'] as number) ?? 0, progress: 100 }));
+  }
+
+  static async removeServerPackage(workshopId: string): Promise<void> {
+    await httpDelete(`/api/v1/storage/${encodeURIComponent(workshopId)}.zip`);
+  }
+
+  static async clearServerPackages(): Promise<void> { await httpDelete('/api/v1/storage'); }
 
   static async reportWorkshopItem(workshopId: string, reason: string): Promise<void> {
     await httpPost(`/api/v1/workshop/items/${encodeURIComponent(workshopId)}/reports`, { 'reason': reason });

@@ -49,8 +49,8 @@ function createPage(overrides = {}) {
   const page = runInNewContext(executable, {
     router: {
       getParams: () => params,
-      pushUrl: (route) => { routes.push(structuredClone(route)); return Promise.resolve(); },
     },
+    MistStage: { push: (route) => { routes.push(structuredClone(route)); return Promise.resolve(); }, ready() {}, hold() {} },
     readAnimatedInfo: () => new Promise((resolve) => { probes.push(resolve); }),
     parseWallpaperResourceSource: (value) => value,
     wpIsWide: () => false, wpBreakpoint: () => 'sm',

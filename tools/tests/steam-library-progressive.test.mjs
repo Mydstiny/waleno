@@ -200,7 +200,7 @@ test('subscriptions empty state routes an authenticated empty account to Discove
   assert.match(subscriptions, /title: '暂无订阅'/);
   assert.match(subscriptions, /订阅列表为空。在 Steam Workshop 订阅 Wallpaper Engine 壁纸后/);
   assert.match(subscriptions, /actionLabel: this\.hasSession \? '前往发现' : '前往登录'/);
-  assert.match(subscriptions, /router\.replaceUrl\(\{ url: 'pages\/Index', params: \{ initialTab: 0 \} \}\)/);
+  assert.match(subscriptions, /MistStage\.replace\(\{ url: 'pages\/Index', params: \{ initialTab: 0 \} \}\)/);
   assert.doesNotMatch(subscriptions, /actionLabel: this\.hasSession \? '重新提取' : '前往登录'/);
 });
 
@@ -210,7 +210,7 @@ test('user library timeout state points to the app-local network accelerator', (
   for (const page of [subscriptions, favorites]) {
     assert.match(page, /private isNetworkLibraryError\(\): boolean/);
     assert.match(page, /actionLabel: this\.isNetworkLibraryError\(\) \? '打开网络加速' : '重试'/);
-    assert.match(page, /router\.replaceUrl\(\{ url: 'pages\/Index', params: \{ initialTab: 3 \} \}\)/);
+    assert.match(page, /MistStage\.replace\(\{ url: 'pages\/Index', params: \{ initialTab: 3 \} \}\)/);
   }
 });
 
